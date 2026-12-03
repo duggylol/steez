@@ -1,10 +1,10 @@
 // OBS Overlays: every browser source Steez serves, each with a preview (sample content) on a mock
 // stream scene, its link and size.
 import { useEffect, useRef, useState } from 'react';
-import { PageHeader, Button, Empty, copyText } from '../ui.jsx';
+import { PageHeader, Button, Empty, copyText, toast } from '../ui.jsx';
 
-const GROUP_TITLE = { Bot: 'Chat bot', songseek: 'Song requests', queueup: 'Viewer queue & TikTok', subathon: 'Subathon', chests: 'Fortnite chests' };
-const GROUP_ORDER = ['Bot', 'subathon', 'chests', 'queueup', 'songseek'];
+const GROUP_TITLE = { Christmas: 'Christmas', Bot: 'Chat bot', songseek: 'Song requests', queueup: 'Viewer queue & TikTok', subathon: 'Subathon', chests: 'Fortnite chests' };
+const GROUP_ORDER = ['Christmas', 'Bot', 'subathon', 'chests', 'queueup', 'songseek'];
 
 // Previews run each overlay in its sample mode, so there's always something to see.
 function previewUrl(o, url) {
@@ -59,6 +59,16 @@ function Preview({ url, width, height, reloadKey }) {
   );
 }
 
+/** Stingers are video files: copy one out to Videos\Steez Stingers (and show it) for OBS to use. */
+async function saveVideo(o) {
+  try {
+    const where = await window.steez.saveOverlayFile(o.id);
+    toast(`Saved to ${where}. Transition point: ${o.cutMs} ms`);
+  } catch (e) {
+    toast(e.message || 'Could not save the video', { error: true });
+  }
+}
+
 function OverlayCard({ o, url }) {
   const [reloadKey, setReloadKey] = useState(0);
   return (
@@ -70,11 +80,25 @@ function OverlayCard({ o, url }) {
           {o.width && o.height ? <span className="faint small">{`${o.width} × ${o.height}`}</span> : null}
         </div>
         <div className="faint small ov-desc">{o.description}</div>
-        {url ? <code className="ov-url" title={url}>{url}</code> : <span className="faint small">No link until the server is on.</span>}
+        {o.file ? (
+          <div className="ov-url ov-stinger">
+            OBS: Scene Transitions → + → Stinger → pick the saved video · Transition point <b>{o.cutMs} ms</b>
+          </div>
+        ) : url ? (
+          <code className="ov-url" title={url}>{url}</code>
+        ) : (
+          <span className="faint small">No link until the server is on.</span>
+        )}
         <div className="row ov-actions">
-          <Button size="sm" variant="primary" icon="copy" disabled={!url} onClick={() => copyText(url, 'Link copied — paste it into an OBS Browser Source')}>
-            Copy link
-          </Button>
+          {o.file ? (
+            <Button size="sm" variant="primary" icon="download" onClick={() => saveVideo(o)}>
+              Save video
+            </Button>
+          ) : (
+            <Button size="sm" variant="primary" icon="copy" disabled={!url} onClick={() => copyText(url, 'Link copied — paste it into an OBS Browser Source')}>
+              Copy link
+            </Button>
+          )}
           <Button size="sm" icon="external" disabled={!url} onClick={() => window.steez.open(url)} title="Open the live overlay in your browser">
             Open live
           </Button>
@@ -136,5 +160,7 @@ const CSS = `
   .ov-desc { line-height: 1.45; flex: 1; }
   .ov-url { display: block; background: var(--bg-sunk); border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; }
   .ov-actions { margin-top: 4px; }
+  .ov-stinger { white-space: normal; line-height: 1.45; font-family: inherit; }
+  .ov-stinger b { color: var(--text); }
   .ov-actions .ghost { padding: 4px 7px; }
 `;

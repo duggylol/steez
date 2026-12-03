@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Festive scene</title>
+<link rel="stylesheet" href="xmas.css" />
+<style>
+  /* A full-screen winter night: works at any 16:9 size, everything is sized from the height. */
+  body { background: radial-gradient(60vh 60vh at 82% 14%, rgba(255, 244, 214, 0.22), transparent 70%), radial-gradient(120vh 80vh at 30% 120%, #123c2d 0%, transparent 60%), linear-gradient(180deg, #071022 0%, #0c1d3b 55%, #10294a 100%); font-size: 1vh; }
+  .stars { position: fixed; inset: 0; }
+  .stars i { position: absolute; width: 2px; height: 2px; border-radius: 50%; background: #fff; animation: tw 3s ease-in-out infinite; }
+  @keyframes tw { 50% { opacity: 0.2; } }
+  .moon { position: fixed; right: 13%; top: 15%; width: 13vh; height: 13vh; border-radius: 50%; background: radial-gradient(circle at 38% 36%, #fffaf0, #f3e3bd 60%, #e0c690); box-shadow: 0 0 60px 20px rgba(255, 238, 200, 0.25); }
+  .garland { position: fixed; left: -2%; right: -2%; top: -3vh; height: 15vh; background: url(img/garland.webp) repeat-x center / auto 100%; filter: drop-shadow(0 10px 14px rgba(0, 0, 0, 0.5)); animation: glow 2.6s ease-in-out infinite; }
+  @keyframes glow { 50% { filter: drop-shadow(0 10px 14px rgba(0, 0, 0, 0.5)) brightness(1.1) drop-shadow(0 0 14px rgba(255, 214, 120, 0.4)); } }
+  .ground { position: fixed; left: -2%; width: 104%; bottom: -1vh; height: 17vh; }
+  .ground .cap { top: 0; left: 0; width: 100%; height: 100%; }
+  .tree { position: fixed; right: 9%; bottom: 7vh; height: 66vh; filter: drop-shadow(0 20px 30px rgba(0, 0, 0, 0.5)); animation: twinkle 3s ease-in-out infinite; }
+  @keyframes twinkle { 50% { filter: drop-shadow(0 20px 30px rgba(0, 0, 0, 0.5)) brightness(1.12) drop-shadow(0 0 30px rgba(255, 220, 130, 0.35)); } }
+  .gift { position: fixed; bottom: 6vh; filter: drop-shadow(0 12px 14px rgba(0, 0, 0, 0.45)); }
+  .g1 { right: 25%; height: 15vh; }
+  .g2 { right: 5.5%; height: 18vh; }
+  .snowman { position: fixed; right: 34%; bottom: 6vh; height: 24vh; filter: drop-shadow(0 14px 16px rgba(0, 0, 0, 0.45)); }
+  .copy { position: fixed; left: 8%; top: 27vh; max-width: 54%; }
+  .copy .eyebrow { font-size: 2.2vh; letter-spacing: 0.34em; }
+  .copy h1 { margin: 2.4vh 0 2vh; font-size: 13vh; line-height: 0.95; }
+  .copy p { margin: 0; font: 500 3vh/1.35 var(--sans); color: rgba(255, 248, 236, 0.85); max-width: 46ch; }
+  .timer { margin-top: 4.4vh; display: inline-flex; align-items: center; gap: 1.8vh; padding: 1.6vh 3vh 1.6vh 2vh; border-radius: 99px; }
+  .timer img { height: 5.4vh; }
+  .timer .num { font-size: 6vh; line-height: 1; }
+  .timer .lbl { font: 600 1.9vh/1.1 var(--sans); letter-spacing: 0.2em; text-transform: uppercase; color: var(--gold-soft); }
+</style>
+</head>
+<body>
+  <div class="stars" id="stars"></div>
+  <div class="moon"></div>
+  <canvas class="snow" id="snow"></canvas>
+  <img class="tree" id="tree" />
+  <img class="snowman" id="snowman" />
+  <img class="gift g1" id="g1" />
+  <img class="gift g2" id="g2" />
+  <div class="ground" id="ground"></div>
+  <div class="garland"></div>
+  <div class="copy">
+    <span class="eyebrow" id="eyebrow"></span>
+    <h1 class="title gold-text" id="title"></h1>
+    <p id="msg"></p>
+    <div class="timer card" id="timer" hidden><img id="timg" /><div><div class="lbl" id="tlbl">Starting in</div><span class="num gold-text" id="clock"></span></div></div>
+  </div>
+  <script src="xmas.js"></script>
+  <script>
+    // ?scene=starting|brb|ending · ?minutes=5 adds a countdown · ?title=… ?msg=… to write your own
+    const SCENES = {
+      starting: { eyebrow: 'Grab some cocoa', title: 'Starting Soon', msg: 'Get cozy by the fire, the stream is about to begin.', timer: 'Starting in' },
+      brb: { eyebrow: 'Hang tight', title: 'Be Right Back', msg: 'Just checking the list twice. Back in a jiffy!', timer: 'Back in' },
+      ending: { eyebrow: 'Happy holidays', title: 'Thanks for Watching', msg: 'Merry Christmas and see you next stream!', timer: 'Raiding in' },
+    };
+    const s = SCENES[X.params.get('scene')] || SCENES.starting;
+    document.getElementById('eyebrow').textContent = X.params.get('eyebrow') || s.eyebrow;
+    document.getElementById('title').textContent = X.params.get('title') || s.title;
+    document.getElementById('msg').textContent = X.params.get('msg') || s.msg;
+    document.getElementById('tlbl').textContent = s.timer;
+    for (const [id, n] of [['tree', 'tree'], ['snowman', 'snowman'], ['g1', 'gift-red'], ['g2', 'gift-green'], ['timg', 'bauble-gold']]) document.getElementById(id).src = X.img(n);
+    document.getElementById('ground').innerHTML = X.snowCap(23);
+    const stars = document.getElementById('stars');
+    for (let i = 0; i < 90; i++) stars.insertAdjacentHTML('beforeend', `<i style="left:${X.rand(0, 100)}%;top:${X.rand(0, 55)}%;opacity:${X.rand(0.3, 0.9)};animation-delay:-${X.rand(0, 3)}s;transform:scale(${X.rand(0.6, 1.6)})"></i>`);
+    X.snow(document.getElementById('snow'), { density: 7, maxSize: 4.4, wind: 0.25 });
+    const minutes = Number(X.params.get('minutes')) || (X.demo ? 5 : 0);
+    if (minutes) {
+      const end = Date.now() + minutes * 60000;
+      const pad = (n) => String(n).padStart(2, '0');
+      document.getElementById('timer').hidden = false;
+      const tick = () => {
+        const left = Math.max(0, Math.round((end - Date.now()) / 1000));
+        document.getElementById('clock').textContent = left ? `${pad(Math.floor(left / 60))}:${pad(left % 60)}` : 'Any moment now';
+      };
+      tick();
+      setInterval(tick, 500);
+    }
+  </script>
+</body>
+</html>

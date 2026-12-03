@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Santa's sleigh sub goal</title>
+<link rel="stylesheet" href="xmas.css" />
+<style>
+  body { display: grid; place-items: center; }
+  .goal { position: relative; width: min(96vw, 1360px); padding: 18px 40px 26px; }
+  .head { display: flex; align-items: baseline; gap: 16px; margin-bottom: 70px; padding: 4px 4px 0; }
+  .head .title { font-size: 40px; line-height: 1; }
+  .head .count { margin-left: auto; font-size: 46px; line-height: 1; padding-right: 6px; }
+  .head .count small { font: 700 22px var(--sans); color: rgba(255, 248, 236, 0.65); margin-left: 6px; }
+  /* the track: a snowy path the sleigh rides along to the presents at the end */
+  .track { position: relative; height: 34px; border-radius: 99px; background: linear-gradient(180deg, rgba(4, 18, 12, 0.65), rgba(4, 18, 12, 0.35)); box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.5), 0 0 0 1.5px rgba(241, 193, 93, 0.45); }
+  .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: inherit; transition: width 1.6s cubic-bezier(0.25, 0.9, 0.25, 1);
+    background: repeating-linear-gradient(-45deg, #e8203b 0 16px, #fff4ea 16px 32px); box-shadow: 0 0 16px rgba(255, 90, 110, 0.55); }
+  .fill::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(180deg, rgba(255, 255, 255, 0.35), transparent 55%); }
+  .sleigh { position: absolute; bottom: 10px; width: 160px; left: 0; transform: translateX(-62%); transition: left 1.6s cubic-bezier(0.25, 0.9, 0.25, 1); filter: drop-shadow(0 10px 12px rgba(0, 0, 0, 0.45)); animation: ride 1.8s ease-in-out infinite; }
+  @keyframes ride { 0%, 100% { margin-bottom: 0; transform: translateX(-62%) rotate(-2deg); } 50% { margin-bottom: 8px; transform: translateX(-62%) rotate(2deg); } }
+  .prize { position: absolute; right: -30px; bottom: -4px; width: 78px; filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.45)); }
+  .ticks { position: absolute; inset: 0; display: flex; justify-content: space-between; padding: 0 2px; pointer-events: none; }
+  .ticks i { width: 2px; height: 100%; background: rgba(255, 255, 255, 0.12); }
+  .done .title { animation: glow 1s ease-in-out infinite alternate; }
+  @keyframes glow { to { filter: drop-shadow(0 0 14px rgba(255, 220, 140, 0.9)); } }
+</style>
+</head>
+<body>
+  <div class="goal card" id="goal">
+    <div class="head">
+      <span class="title gold-text" id="label"></span>
+      <span class="count"><span class="num gold-text" id="n"></span><small id="of"></small></span>
+    </div>
+    <div class="track" id="track">
+      <div class="fill" id="fill"></div>
+      <div class="ticks"><i></i><i></i><i></i><i></i><i></i></div>
+      <img class="prize float" id="prize" />
+      <img class="sleigh" id="sleigh" />
+    </div>
+  </div>
+  <script src="xmas.js"></script>
+  <script>
+    // ?goal=50 · ?count=today|total · ?label=…
+    const goal = Math.max(1, Number(X.params.get('goal')) || 25);
+    const count = X.params.get('count') === 'total' ? 'total' : 'today';
+    const box = document.getElementById('goal');
+    box.insertAdjacentHTML('afterbegin', X.snowCap(7));
+    document.getElementById('label').textContent = X.params.get('label') || 'Santa’s Sub Goal';
+    document.getElementById('of').textContent = `/ ${X.fmt(goal)}`;
+    document.getElementById('prize').src = X.img('gift-red');
+    document.getElementById('sleigh').src = X.img('sleigh');
+    const set = X.roll(document.getElementById('n'));
+    let last = null;
+    X.subs((s) => {
+      const v = count === 'total' ? s.total : s.today;
+      if (v == null) return;
+      set(v);
+      const p = Math.min(1, v / goal);
+      document.getElementById('fill').style.width = `${p * 100}%`;
+      document.getElementById('sleigh').style.left = `${p * 100}%`;
+      box.classList.toggle('done', v >= goal);
+      if (last != null && v > last) X.sparkle(document.getElementById('sleigh'), 16);
+      if (last != null && last < goal && v >= goal) {
+        X.sparkle(document.getElementById('prize'), 40);
+        document.getElementById('label').textContent = 'Goal reached! Ho ho ho!';
+      }
+      last = v;
+    });
+  </script>
+</body>
+</html>

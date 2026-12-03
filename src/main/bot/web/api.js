@@ -153,6 +153,15 @@ export function createBotRouter({ key, openUrl }) {
   r.get('/overlay/jackpot', (req, res) => res.sendFile(path.join(PUBLIC, 'jackpot.html')));
   r.get('/overlay/jackpot/state', (req, res) => res.json(bot.jackpotState?.() || null));
   r.get('/overlay/plinko', (req, res) => res.sendFile(path.join(PUBLIC, 'plinko.html')));
+  // The festive overlays (webcam frames, counters, scenes) and the live numbers they show.
+  r.use('/overlay/xmas', express.static(path.join(PUBLIC, 'xmas'), { maxAge: 0 }));
+  r.get('/overlay/subs/state', (req, res) => res.json(bot.subsState?.() || { total: null, today: 0 }));
+  r.get('/overlay/chatters', (req, res) => {
+    // Who chatted in the last 20 minutes (display names only), newest first.
+    const since = Date.now() - 20 * 60000;
+    const list = [...bot.state.active.entries()].filter(([, t]) => t > since).sort((x, y) => y[1] - x[1]).slice(0, 40);
+    res.json(list.map(([login]) => findUser(login)?.display || login));
+  });
   r.get('/api/public/commands', (req, res) => {
     res.json({
       prefix: bot.prefix,

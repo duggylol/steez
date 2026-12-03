@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Christmas lights</title>
+<link rel="stylesheet" href="xmas.css" />
+<style>
+  svg.wire { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; }
+  .bulb { position: absolute; width: 24px; height: 40px; margin-left: -12px; transform-origin: 50% 0; }
+  .bulb .cap { position: absolute; left: 6px; top: 0; width: 12px; height: 11px; border-radius: 3px 3px 2px 2px; background: linear-gradient(90deg, #0b2a1d, #2a5a43 45%, #0b2a1d); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.4); }
+  .bulb .glass { position: absolute; left: 2px; top: 9px; width: 20px; height: 30px; border-radius: 50% 50% 46% 46% / 64% 64% 36% 36%;
+    background: radial-gradient(60% 50% at 35% 30%, rgba(255, 255, 255, 0.95), transparent 55%), radial-gradient(circle at 50% 60%, var(--c), color-mix(in srgb, var(--c) 55%, #000));
+    box-shadow: 0 0 14px 4px color-mix(in srgb, var(--c) 70%, transparent), 0 0 38px 10px color-mix(in srgb, var(--c) 35%, transparent);
+    transition: filter 0.25s, box-shadow 0.25s, opacity 0.25s; }
+  .bulb.dim .glass { filter: brightness(0.45) saturate(0.8); box-shadow: 0 0 4px 1px color-mix(in srgb, var(--c) 30%, transparent); }
+  .bulb.hot .glass { filter: brightness(1.35); box-shadow: 0 0 20px 7px color-mix(in srgb, var(--c) 85%, transparent), 0 0 60px 18px color-mix(in srgb, var(--c) 45%, transparent); }
+</style>
+</head>
+<body>
+  <svg class="wire" id="wire"></svg>
+  <div id="bulbs"></div>
+  <script src="xmas.js"></script>
+  <script>
+    // A string of lights across the top of your stream. They twinkle, and run a light chase when
+    // someone subs, gifts, cheers or raids. ?colors=classic|warm|icy · ?spacing=64 · ?sag=46
+    const palettes = {
+      classic: ['#ff3346', '#35d27a', '#ffc83a', '#3d8bff', '#fff3d6'],
+      warm: ['#ffd27a', '#ffb347', '#fff3d6', '#ffcf8a'],
+      icy: ['#bfe3ff', '#ffffff', '#8fc8ff', '#d9f0ff'],
+    };
+    const colors = palettes[X.params.get('colors')] || palettes.classic;
+    const spacing = Number(X.params.get("spacing")) || 82;
+    const sag = Number(X.params.get("sag")) || 50;
+    const size = Number(X.params.get("size")) || 1.35;
+    const hookY = 14;
+    let bulbs = [];
+    function build() {
+      const W = innerWidth;
+      const spans = Math.max(2, Math.round(W / 420)); // swoops between hooks
+      const sw = W / spans;
+      const y = (x) => {
+        const t = (x % sw) / sw; // 0..1 inside a swoop
+        return hookY + sag * 4 * t * (1 - t);
+      };
+      let d = `M0 ${hookY}`;
+      for (let i = 0; i < spans; i++) d += ` Q${i * sw + sw / 2} ${hookY + sag * 2} ${(i + 1) * sw} ${hookY}`;
+      document.getElementById('wire').innerHTML =
+        `<path d="${d}" fill="none" stroke="#0e3323" stroke-width="3.2" stroke-linecap="round"/>` +
+        `<path d="${d}" fill="none" stroke="#2f6b4f" stroke-width="1.2" stroke-linecap="round" transform="translate(0,-0.8)"/>` +
+        Array.from({ length: spans + 1 }, (_, i) => `<circle cx="${i * sw}" cy="${hookY}" r="4.5" fill="#123d2b"/>`).join('');
+      const box = document.getElementById('bulbs');
+      box.innerHTML = '';
+      bulbs = [];
+      const n = Math.floor(W / spacing);
+      for (let i = 0; i < n; i++) {
+        const x = (i + 0.5) * (W / n);
+        const slope = (y(x + 1) - y(x - 1)) / 2;
+        const el = document.createElement('div');
+        el.className = 'bulb';
+        el.style.left = `${x}px`;
+        el.style.top = `${y(x) - 2}px`;
+        el.style.transform = `rotate(${Math.atan(slope) * (180 / Math.PI)}deg) scale(${size})`;
+        el.style.setProperty('--c', colors[i % colors.length]);
+        el.innerHTML = '<div class="cap"></div><div class="glass"></div>';
+        box.append(el);
+        bulbs.push(el);
+      }
+    }
+    build();
+    addEventListener('resize', build);
+
+    // gentle twinkle: a few bulbs dip now and then
+    let chasing = 0;
+    setInterval(() => {
+      if (chasing) return;
+      for (const b of bulbs) b.classList.toggle('dim', Math.random() < 0.12);
+    }, 700);
+
+    // the chase: a bright wave runs along the string, three times
+    function chase() {
+      chasing++;
+      const n = bulbs.length;
+      const start = performance.now();
+      const step = () => {
+        const t = (performance.now() - start) / 1000;
+        bulbs.forEach((b, i) => {
+          const wave = (t * 18 - i) % 14;
+          b.classList.toggle('hot', wave >= 0 && wave < 2.2);
+          b.classList.toggle('dim', !(wave >= 0 && wave < 2.2) && Math.floor(t * 6) % 2 === i % 2);
+        });
+        if (t < 4.5) requestAnimationFrame(step);
+        else {
+          bulbs.forEach((b) => b.classList.remove('hot', 'dim'));
+          chasing--;
+        }
+      };
+      requestAnimationFrame(step);
+    }
+    if (X.demo) setInterval(chase, 7000), setTimeout(chase, 600);
+    X.live({ alert: (a) => ['sub', 'resub', 'giftsub', 'giftbomb', 'cheer', 'raid', 'follow'].includes(a.type) && !a.partOfBomb && chase() });
+  </script>
+</body>
+</html>

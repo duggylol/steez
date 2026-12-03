@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Festive sub counter</title>
+<link rel="stylesheet" href="xmas.css" />
+<style>
+  body { display: grid; place-items: center; }
+  .wrap { position: relative; width: fit-content; min-width: min(94vw, 430px); max-width: 94vw; }
+  .wrap.wide { width: min(94vw, 600px); }
+  .card { display: flex; align-items: center; gap: 22px; padding: 26px 34px 26px 26px; min-height: 150px; }
+  .icon { width: 96px; flex: none; display: grid; place-items: center; position: relative; }
+  .icon img { width: 100%; filter: drop-shadow(0 8px 12px rgba(0, 0, 0, 0.45)); }
+  .icon.bauble img { width: 78%; }
+  .text { flex: 1; min-width: 0; }
+  .eyebrow { margin-bottom: 8px; display: block; }
+  .value { font-size: 72px; line-height: 1; display: flex; align-items: baseline; gap: 12px; }
+  .value .of { font: 700 26px/1 var(--sans); color: rgba(255, 248, 236, 0.6); }
+  .bar { margin-top: 14px; height: 12px; border-radius: 99px; background: rgba(0, 0, 0, 0.32); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.4); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; border-radius: inherit; transition: width 1s cubic-bezier(0.2, 0.9, 0.2, 1);
+    background: repeating-linear-gradient(-45deg, #f6d27e 0 10px, #e3a83c 10px 20px); box-shadow: 0 0 10px rgba(241, 193, 93, 0.6); }
+  .plus { position: absolute; right: 30px; top: 18px; font: 800 34px/1 var(--sans); color: var(--gold-soft); text-shadow: 0 2px 8px rgba(0, 0, 0, 0.5); animation: plus 1.6s ease-out forwards; }
+  @keyframes plus { from { transform: translateY(10px); opacity: 0; } 20% { opacity: 1; } to { transform: translateY(-46px); opacity: 0; } }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card" id="card">
+      <div class="icon" id="icon"></div>
+      <div class="text">
+        <span class="eyebrow" id="label"></span>
+        <div class="value"><span class="num gold-text" id="n"></span><span class="of" id="of"></span></div>
+        <div class="bar" id="bar" hidden><i id="fill"></i></div>
+      </div>
+    </div>
+  </div>
+  <script src="xmas.js"></script>
+  <script>
+    // ?type=total (the channel's real sub count) or ?type=today (new subs since midnight)
+    // ?goal=50 adds a progress bar · ?label=… · ?style=pine|red|night
+    const type = X.params.get('type') === 'today' ? 'today' : 'total';
+    const goal = Number(X.params.get('goal')) || 0;
+    const card = document.getElementById('card');
+    const style = X.params.get('style') || (type === 'today' ? 'red' : 'pine');
+    if (style !== 'pine') card.classList.add(style);
+    card.insertAdjacentHTML('afterbegin', X.snowCap(type === 'today' ? 5 : 2));
+    const icon = document.getElementById('icon');
+    icon.className = `icon ${type === 'today' ? 'gift' : 'bauble'}`;
+    icon.innerHTML = `<img class="${type === 'today' ? 'float' : 'swing'}" src="${X.img(type === 'today' ? (style === 'red' ? 'gift-green' : 'gift-red') : 'bauble-gold')}">`;
+    document.getElementById('label').textContent = X.params.get('label') || (type === 'today' ? 'Subs today' : 'Subscribers');
+    const set = X.roll(document.getElementById('n'));
+    if (goal) {
+      document.getElementById('bar').hidden = false;
+      document.querySelector('.wrap').classList.add('wide');
+      document.getElementById('of').textContent = `/ ${X.fmt(goal)}`;
+    }
+    let last = null;
+    X.subs((s) => {
+      const v = type === 'today' ? s.today : s.total;
+      set(v); // no number yet (Twitch not connected): a dash
+      if (v == null) return;
+      if (goal) document.getElementById('fill').style.width = `${Math.min(100, (v / goal) * 100)}%`;
+      if (last != null && v > last) {
+        X.bump(card);
+        X.sparkle(icon, 22);
+        const p = document.createElement('div');
+        p.className = 'plus';
+        p.textContent = `+${v - last}`;
+        card.append(p);
+        setTimeout(() => p.remove(), 1700);
+      }
+      last = v;
+    });
+  </script>
+</body>
+</html>

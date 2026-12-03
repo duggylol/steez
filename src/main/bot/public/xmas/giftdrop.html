@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Present drop</title>
+<link rel="stylesheet" href="xmas.css" />
+<style>
+  .item { position: fixed; left: 0; top: 0; will-change: transform; filter: drop-shadow(0 10px 10px rgba(0, 0, 0, 0.4)); transition: opacity 1.2s; }
+  .item img { width: 100%; }
+  .banner { position: fixed; left: 50%; top: 70px; display: flex; align-items: center; gap: 18px; padding: 18px 36px 18px 22px; transform: translate(-50%, -30px); opacity: 0; transition: transform 0.6s cubic-bezier(0.2, 1.3, 0.3, 1), opacity 0.4s; }
+  .banner.show { transform: translate(-50%, 0); opacity: 1; }
+  .banner img { width: 74px; }
+  .banner .title { font-size: 40px; line-height: 1.05; }
+  .banner .sub { font: 600 18px/1.2 var(--sans); color: rgba(255, 248, 236, 0.85); margin-top: 6px; }
+</style>
+</head>
+<body>
+  <div class="banner card red" id="banner"><img id="bimg" /><div><div class="title gold-text" id="btitle"></div><div class="sub" id="bsub"></div></div></div>
+  <script src="xmas.js"></script>
+  <script>
+    // Gift subs rain presents (one per sub) that pile up along the bottom of your stream; subs
+    // drop a gift, cheers drop baubles (one per 100 bits). ?stay=120 seconds before the pile melts away.
+    const stay = (Number(X.params.get('stay')) || 120) * 1000;
+    const COL = 24;
+    let heights = [];
+    const resetHeights = () => (heights = new Array(Math.ceil(innerWidth / COL) + 1).fill(0));
+    resetHeights();
+    addEventListener('resize', resetHeights);
+    const live = new Set();
+
+    function drop(kind, delay = 0) {
+      setTimeout(() => {
+        const size = kind.startsWith('bauble') ? X.rand(56, 76) : X.rand(92, 132);
+        const el = document.createElement('div');
+        el.className = 'item';
+        el.style.width = `${size}px`;
+        el.innerHTML = `<img src="${X.img(kind)}">`;
+        document.body.append(el);
+        const it = { el, x: X.rand(60, innerWidth - 60 - size), y: -size - X.rand(0, 120), vy: X.rand(0, 3), vx: X.rand(-1.2, 1.2), r: X.rand(-40, 40), vr: X.rand(-4, 4), w: size, h: size * (kind.startsWith('bauble') ? 1.3 : 1.05), done: false, bounced: false };
+        live.add(it);
+        setTimeout(() => {
+          el.style.opacity = '0';
+          setTimeout(() => (el.remove(), live.delete(it)), 1300);
+        }, stay);
+      }, delay);
+    }
+    function ground(it) {
+      const a = Math.max(0, Math.floor(it.x / COL)), b = Math.min(heights.length - 1, Math.floor((it.x + it.w) / COL));
+      let g = 0;
+      for (let i = a; i <= b; i++) g = Math.max(g, heights[i]);
+      return { g, a, b };
+    }
+    let last = performance.now();
+    function step(now) {
+      const dt = Math.min(2.5, (now - last) / 16.67);
+      last = now;
+      for (const it of live) {
+        if (!it.done) {
+          it.vy += 0.55 * dt;
+          it.y += it.vy * dt;
+          it.x = Math.max(0, Math.min(innerWidth - it.w, it.x + it.vx * dt));
+          it.r += it.vr * dt;
+          const { g, a, b } = ground(it);
+          const floor = innerHeight - g - it.h;
+          if (it.y >= floor) {
+            it.y = floor;
+            if (!it.bounced && it.vy > 6) {
+              it.vy = -it.vy * 0.32;
+              it.vr *= -0.5;
+              it.bounced = true;
+            } else {
+              it.done = true;
+              it.r = Math.max(-18, Math.min(18, it.r % 360 > 180 ? (it.r % 360) - 360 : it.r % 360));
+              for (let i = a; i <= b; i++) heights[i] = Math.max(heights[i], g + it.h * 0.62);
+              // keep the pile from growing into a tower
+              for (let i = 0; i < heights.length; i++) heights[i] = Math.min(heights[i], innerHeight * 0.32);
+            }
+          }
+        }
+        it.el.style.transform = `translate(${it.x}px, ${it.y}px) rotate(${it.r}deg)`;
+      }
+      requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+    // the pile flattens once everything on it has melted away
+    setInterval(() => !live.size && resetHeights(), 5000);
+
+    let bannerTimer;
+    function banner(title, sub, imgName) {
+      document.getElementById('btitle').textContent = title;
+      document.getElementById('bsub').textContent = sub;
+      document.getElementById('bimg').src = X.img(imgName);
+      const b = document.getElementById('banner');
+      b.classList.add('show');
+      clearTimeout(bannerTimer);
+      bannerTimer = setTimeout(() => b.classList.remove('show'), 5200);
+    }
+    const gifts = ['gift-red', 'gift-green'];
+    function onAlert(a) {
+      if (a.partOfBomb) return;
+      if (a.type === 'giftbomb') {
+        const n = Math.min(40, Math.max(1, Number(a.amount) || 1));
+        banner(`${a.user} gifted ${a.amount} subs!`, 'Presents for everyone! 🎁', 'gift-red');
+        for (let i = 0; i < n; i++) drop(gifts[i % 2], i * 140);
+      } else if (a.type === 'giftsub') {
+        banner(`${a.user} gifted a sub!`, a.recipient ? `A present for ${a.recipient}` : 'A present under the tree', 'gift-green');
+        drop(gifts[Math.floor(Math.random() * 2)]);
+      } else if (a.type === 'sub' || a.type === 'resub') {
+        banner(a.type === 'resub' && a.months > 1 ? `${a.user} resubbed for ${a.months} months!` : `${a.user} just subscribed!`, 'Welcome to the nice list ✨', 'gift-red');
+        drop(gifts[Math.floor(Math.random() * 2)]);
+      } else if (a.type === 'cheer' && a.amount >= 100) {
+        const n = Math.min(20, Math.floor(a.amount / 100));
+        banner(`${a.user} cheered ${X.fmt(a.amount)} bits!`, 'Ornaments for the tree', 'bauble-gold');
+        for (let i = 0; i < n; i++) drop(i % 2 ? 'bauble-gold' : 'bauble-red', i * 120);
+      }
+    }
+    X.live({ alert: onAlert });
+    if (X.demo) {
+      const demo = [
+        { type: 'giftbomb', user: 'BigSpender', amount: 10 },
+        { type: 'sub', user: 'PixelPanda' },
+        { type: 'cheer', user: 'BitsFan', amount: 600 },
+        { type: 'giftsub', user: 'NightOwl', recipient: 'Kappa_Kid' },
+      ];
+      let i = 0;
+      onAlert(demo[i++]);
+      setInterval(() => {
+        if (i % demo.length === 0) document.querySelectorAll('.item').forEach((e) => (e.style.opacity = '0'));
+        onAlert(demo[i++ % demo.length]);
+      }, 6500);
+    }
+  </script>
+</body>
+</html>

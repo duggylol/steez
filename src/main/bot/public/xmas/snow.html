@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Snowfall</title>
+<link rel="stylesheet" href="xmas.css" />
+<style>
+  /* snow piling up along the bottom edge */
+  .drift { position: fixed; left: -2%; width: 104%; bottom: -4px; height: 9vh; }
+  .drift .cap { top: 0; left: 0; width: 100%; height: 100%; filter: drop-shadow(0 -4px 6px rgba(160, 190, 230, 0.35)); }
+  .frost { position: fixed; inset: 0; pointer-events: none; box-shadow: inset 0 0 120px 30px rgba(215, 235, 255, 0.35); }
+</style>
+</head>
+<body>
+  <canvas class="snow" id="snow"></canvas>
+  <script src="xmas.js"></script>
+  <script>
+    // Falling snow over your whole stream. ?amount=light|normal|blizzard · ?wind=0.4 · ?pile=1 (snow along the bottom) · ?frost=1 (frosty edges)
+    const amount = { light: 8, normal: 16, heavy: 28, blizzard: 44 }[X.params.get('amount') || 'normal'] || 10;
+    const wind = X.params.has('wind') ? Number(X.params.get('wind')) : X.params.get('amount') === 'blizzard' ? 2.2 : 0.35;
+    X.snow(document.getElementById('snow'), { density: amount, wind, maxSize: 4.6, speed: X.params.get('amount') === 'blizzard' ? 1.8 : 1 });
+    if (X.params.get('pile') === '1' || X.demo) document.body.insertAdjacentHTML('beforeend', `<div class="drift">${X.snowCap(17)}</div>`);
+    if (X.params.get('frost') === '1') document.body.insertAdjacentHTML('beforeend', '<div class="frost"></div>');
+  </script>
+</body>
+</html>

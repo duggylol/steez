@@ -1,0 +1,88 @@
+/* Steez festive overlays: one palette, two typefaces, shared pieces (cards, snow, numbers). */
+@font-face { font-family: 'Fraunces'; src: url('fonts/fraunces.woff2') format('woff2'); font-weight: 400 900; font-style: normal; font-display: block; }
+@font-face { font-family: 'Fraunces'; src: url('fonts/fraunces-italic.woff2') format('woff2'); font-weight: 400 900; font-style: italic; font-display: block; }
+@font-face { font-family: 'Outfit'; src: url('fonts/outfit.woff2') format('woff2'); font-weight: 300 900; font-display: block; }
+
+:root {
+  --pine: #0e3b2c;
+  --pine-2: #15523d;
+  --pine-deep: #082419;
+  --crimson: #c4162f;
+  --crimson-2: #e02a43;
+  --berry: #8d0c22;
+  --gold: #f1c15d;
+  --gold-2: #d99a2b;
+  --gold-soft: #fbe3a6;
+  --snow: #fbf8f1;
+  --ice: #cfe6ff;
+  --night: #0a1428;
+  --night-2: #13244a;
+  --ink: #fff8ec;
+  --display: 'Fraunces', Georgia, serif;
+  --sans: 'Outfit', 'Segoe UI', system-ui, sans-serif;
+  --shadow: 0 18px 40px rgba(4, 10, 8, 0.45), 0 4px 10px rgba(4, 10, 8, 0.35);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; color: var(--ink); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+img { display: block; user-select: none; -webkit-user-drag: none; }
+
+/* A rich pine card with a gold hairline and a dusting of snow on the top edge. */
+.card {
+  position: relative;
+  background:
+    radial-gradient(120% 140% at 0% 0%, rgba(255, 255, 255, 0.10), transparent 55%),
+    linear-gradient(160deg, var(--pine-2), var(--pine) 55%, var(--pine-deep));
+  border-radius: 26px;
+  box-shadow: var(--shadow), inset 0 0 0 1.5px rgba(241, 193, 93, 0.55), inset 0 2px 0 rgba(255, 255, 255, 0.12);
+}
+.card.red {
+  background:
+    radial-gradient(120% 140% at 0% 0%, rgba(255, 255, 255, 0.14), transparent 55%),
+    linear-gradient(160deg, var(--crimson-2), var(--crimson) 50%, var(--berry));
+}
+.card.night {
+  background:
+    radial-gradient(120% 140% at 0% 0%, rgba(160, 200, 255, 0.14), transparent 55%),
+    linear-gradient(160deg, var(--night-2), var(--night));
+  box-shadow: var(--shadow), inset 0 0 0 1.5px rgba(207, 230, 255, 0.45), inset 0 2px 0 rgba(255, 255, 255, 0.12);
+}
+/* the snow cap: an SVG drift that sits on the card's top edge */
+.cap { position: absolute; left: -6px; top: -14px; width: calc(100% + 12px); height: 30px; pointer-events: none; filter: drop-shadow(0 3px 2px rgba(0, 0, 0, 0.18)); }
+
+.eyebrow { font: 600 15px/1 var(--sans); letter-spacing: 0.28em; text-transform: uppercase; color: var(--gold-soft); }
+.num { font-family: var(--sans); font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.title { font-family: var(--display); font-weight: 700; font-style: italic; letter-spacing: -0.01em; }
+.gold-text {
+  background: linear-gradient(180deg, #fff3cf 0%, var(--gold) 45%, var(--gold-2) 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 2px 0 rgba(80, 40, 0, 0.35));
+}
+
+/* Rolling digits: each digit is a column of 0-9 that slides into place. */
+.roll { display: inline-flex; overflow: hidden; line-height: 1; height: 1em; vertical-align: top; }
+.roll .d { display: inline-block; height: 1em; overflow: hidden; }
+.roll .d > span { display: flex; flex-direction: column; transition: transform 0.9s cubic-bezier(0.2, 0.9, 0.2, 1.15); }
+.roll .d > span > i { font-style: normal; height: 1em; display: block; text-align: center; }
+.roll .sep { display: inline-block; }
+
+/* Sparkle burst when a number goes up */
+.spark { position: absolute; width: 10px; height: 10px; pointer-events: none; background: radial-gradient(circle, #fff 0 20%, var(--gold) 40%, transparent 70%); border-radius: 50%; animation: spark 0.9s ease-out forwards; }
+@keyframes spark { from { transform: translate(0, 0) scale(1); opacity: 1; } to { transform: translate(var(--dx), var(--dy)) scale(0.2); opacity: 0; } }
+
+.bump { animation: bump 0.7s cubic-bezier(0.3, 1.6, 0.4, 1); }
+@keyframes bump { 0% { transform: scale(1); } 35% { transform: scale(1.08); } 100% { transform: scale(1); } }
+
+.float { animation: float 4.5s ease-in-out infinite; }
+@keyframes float { 0%, 100% { transform: translateY(0) rotate(-2deg); } 50% { transform: translateY(-6px) rotate(2deg); } }
+.swing { transform-origin: 50% 0; animation: swing 3.6s ease-in-out infinite; }
+@keyframes swing { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(5deg); } }
+
+canvas.snow { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
+/* gold digits inside the rolling columns: each digit carries the gradient itself */
+.roll.gold-text { background: none; color: inherit; }
+.roll.gold-text i, .roll.gold-text .sep {
+  background: linear-gradient(180deg, #fff3cf 0%, var(--gold) 45%, var(--gold-2) 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}

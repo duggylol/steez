@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('steez', {
     set: (patch) => ipcRenderer.invoke('steez:settings:set', patch),
   },
   overlays: () => ipcRenderer.invoke('steez:overlays'),
+  saveOverlayFile: (id) => ipcRenderer.invoke('steez:overlays:saveFile', id),
   features: {
     list: () => ipcRenderer.invoke('steez:features:list'),
     set: (id, on) => ipcRenderer.invoke('steez:features:set', id, on),

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Christmas countdown</title>
+<link rel="stylesheet" href="xmas.css" />
+<style>
+  body { display: grid; place-items: center; }
+  .cd { position: relative; display: flex; align-items: center; gap: 26px; padding: 24px 40px 26px 22px; }
+  .tree { width: 150px; flex: none; margin: -40px 0 -14px; filter: drop-shadow(0 12px 16px rgba(0, 0, 0, 0.5)); }
+  .tree img { width: 100%; animation: twinkle 2.6s ease-in-out infinite; }
+  @keyframes twinkle { 50% { filter: brightness(1.15) drop-shadow(0 0 18px rgba(255, 220, 130, 0.65)); } }
+  .title { font-size: 40px; line-height: 1; margin-bottom: 16px; display: block; }
+  .units { display: flex; gap: 12px; }
+  .u { width: 112px; padding: 14px 0 12px; border-radius: 18px; text-align: center; background: linear-gradient(180deg, rgba(255, 255, 255, 0.10), rgba(0, 0, 0, 0.22)); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), inset 0 -3px 0 rgba(0, 0, 0, 0.2); }
+  .u .num { font-size: 60px; line-height: 1; display: inline-flex; }
+  .u span.lbl { display: block; margin-top: 8px; font: 600 13px/1 var(--sans); letter-spacing: 0.22em; text-transform: uppercase; color: rgba(255, 248, 236, 0.7); }
+  .u .roll .d > span { transition-duration: 0.4s; }
+  .merry .units { display: none; }
+  .merry .title { font-size: 64px; margin: 6px 0; }
+</style>
+</head>
+<body>
+  <div class="cd card red" id="box">
+    <div class="tree"><img id="tree" /></div>
+    <div>
+      <span class="title gold-text" id="title">Christmas is coming</span>
+      <div class="units">
+        <div class="u"><span class="num gold-text" id="d"></span><span class="lbl">Days</span></div>
+        <div class="u"><span class="num gold-text" id="h"></span><span class="lbl">Hours</span></div>
+        <div class="u"><span class="num gold-text" id="m"></span><span class="lbl">Minutes</span></div>
+        <div class="u"><span class="num gold-text" id="s"></span><span class="lbl">Seconds</span></div>
+      </div>
+    </div>
+  </div>
+  <script src="xmas.js"></script>
+  <script>
+    // Counts down to Christmas Day (midnight, this PC's time); on the 25th it says Merry Christmas.
+    // ?to=2026-12-31T23:59 counts to another moment instead · ?title=… · ?style=red|pine|night
+    const box = document.getElementById('box');
+    const style = X.params.get('style') || 'red';
+    box.className = `cd card ${style === 'pine' ? '' : style}`;
+    box.insertAdjacentHTML('afterbegin', X.snowCap(13));
+    document.getElementById('tree').src = X.img('tree');
+    const custom = X.params.get('to') ? new Date(X.params.get('to')) : null;
+    const title = X.params.get('title') || (custom ? 'Countdown' : 'Christmas is coming');
+    const pad = (n) => String(n).padStart(2, '0');
+    // two-digit rolling numbers (days can grow to three)
+    const roller = (el) => {
+      let cur = '';
+      return (text) => {
+        if (text === cur) return;
+        if (text.length !== cur.length) {
+          el.innerHTML = '';
+          el.classList.add('roll');
+          for (let i = 0; i < text.length; i++) el.insertAdjacentHTML('beforeend', `<span class="d"><span>${'0123456789'.split('').map((n) => `<i>${n}</i>`).join('')}</span></span>`);
+        }
+        [...text].forEach((ch, i) => (el.children[i].firstChild.style.transform = `translateY(${-Number(ch)}em)`));
+        cur = text;
+      };
+    };
+    const set = { d: roller(document.getElementById('d')), h: roller(document.getElementById('h')), m: roller(document.getElementById('m')), s: roller(document.getElementById('s')) };
+    function target(now) {
+      if (custom && !isNaN(custom)) return custom;
+      const y = now.getFullYear();
+      const xmas = new Date(y, 11, 25);
+      // from the 26th it counts to next year's Christmas
+      return now >= new Date(y, 11, 26) ? new Date(y + 1, 11, 25) : xmas;
+    }
+    function tick() {
+      const now = new Date();
+      const t = target(now);
+      const merry = !custom && now.getMonth() === 11 && now.getDate() === 25;
+      box.classList.toggle('merry', merry);
+      document.getElementById('title').textContent = merry ? 'Merry Christmas!' : title;
+      if (merry) return;
+      const ms = Math.max(0, t - now);
+      const s = Math.floor(ms / 1000);
+      set.d(pad(Math.floor(s / 86400)));
+      set.h(pad(Math.floor((s % 86400) / 3600)));
+      set.m(pad(Math.floor((s % 3600) / 60)));
+      set.s(pad(s % 60));
+    }
+    tick();
+    setInterval(tick, 250);
+  </script>
+</body>
+</html>

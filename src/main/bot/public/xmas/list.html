@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Santa's list</title>
+<link rel="stylesheet" href="xmas.css" />
+<style>
+  body { display: grid; place-items: center; }
+  .scroll { position: relative; height: min(96vh, 820px); aspect-ratio: 602 / 900; filter: drop-shadow(0 18px 26px rgba(0, 0, 0, 0.5)); }
+  .scroll > img { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .paper { position: absolute; left: 16%; right: 14%; top: 13%; bottom: 13%; color: #3b2413; display: flex; flex-direction: column; }
+  h1 { margin: 0; text-align: center; font: italic 800 44px/1 var(--display); color: #8d0c22; letter-spacing: -0.01em; }
+  .sub { text-align: center; font: 600 13px/1 var(--sans); letter-spacing: 0.28em; text-transform: uppercase; color: rgba(59, 36, 19, 0.65); margin: 10px 0 14px; }
+  .cols { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; min-height: 0; }
+  .col h2 { margin: 0 0 8px; font: 800 17px/1 var(--sans); letter-spacing: 0.2em; text-transform: uppercase; padding-bottom: 8px; border-bottom: 2px solid rgba(59, 36, 19, 0.25); }
+  .nice h2 { color: #1a6b3e; }
+  .naughty h2 { color: #a3142b; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { font: italic 600 22px/1.25 var(--display); padding: 5px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; position: relative; animation: ink 0.9s ease-out; }
+  li::before { font: 800 16px var(--sans); margin-right: 6px; }
+  .nice li::before { content: '✓'; color: #1a6b3e; }
+  .naughty li::before { content: '✗'; color: #a3142b; }
+  @keyframes ink { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+  .stamp { position: absolute; right: 13%; bottom: 14%; padding: 8px 14px; border: 3px solid rgba(163, 20, 43, 0.85); border-radius: 10px; color: rgba(163, 20, 43, 0.85); font: 800 15px/1.1 var(--sans); letter-spacing: 0.14em; text-transform: uppercase; text-align: center; transform: rotate(-12deg); mix-blend-mode: multiply; }
+  .stamp.hit { animation: stamp 0.5s cubic-bezier(0.3, 1.8, 0.5, 1); }
+  @keyframes stamp { from { transform: rotate(-12deg) scale(2.4); opacity: 0; } to { transform: rotate(-12deg) scale(1); opacity: 1; } }
+  .empty { font: italic 500 18px/1.4 var(--display); color: rgba(59, 36, 19, 0.55); }
+</style>
+</head>
+<body>
+  <div class="scroll">
+    <img id="paper" />
+    <div class="paper">
+      <h1 id="title">Santa’s List</h1>
+      <div class="sub">Checked twice · live from chat</div>
+      <div class="cols">
+        <div class="col nice"><h2>Nice</h2><ul id="nice"></ul></div>
+        <div class="col naughty"><h2>Naughty</h2><ul id="naughty"></ul></div>
+      </div>
+    </div>
+    <div class="stamp" id="stamp">Checked<br />twice</div>
+  </div>
+  <script src="xmas.js"></script>
+  <script>
+    // Who's been chatting lately, sorted into Nice and Naughty. Each name gets the same answer for
+    // the whole day (it isn't random every refresh). ?nice=70 (percent nice) · ?rows=9 · ?title=…
+    document.getElementById('paper').src = X.img('scroll');
+    if (X.params.get('title')) document.getElementById('title').textContent = X.params.get('title');
+    const nicePct = Math.min(100, Math.max(0, Number(X.params.get('nice') ?? 70)));
+    const rows = Number(X.params.get('rows')) || 9;
+    const day = new Date().toDateString();
+    const hash = (s) => [...s].reduce((h, c) => (Math.imul(h ^ c.charCodeAt(0), 2654435761) >>> 0), 2166136261);
+    const isNice = (name) => hash(name.toLowerCase() + day) % 100 < nicePct;
+    let shown = '';
+    function render(names) {
+      const nice = [], naughty = [];
+      for (const n of names) (isNice(n) ? nice : naughty).push(n);
+      const key = JSON.stringify([nice.slice(0, rows), naughty.slice(0, rows)]);
+      if (key === shown) return;
+      const prev = new Set(JSON.parse(shown || '[[],[]]').flat());
+      shown = key;
+      const fill = (id, list) => {
+        document.getElementById(id).innerHTML = list.length
+          ? list.slice(0, rows).map((n, i) => `<li style="${prev.has(n) ? 'animation:none' : `animation-delay:${i * 0.12}s`}">${X.esc(n)}</li>`).join('')
+          : '<li class="empty" style="animation:none">Nobody yet…</li>';
+      };
+      fill('nice', nice);
+      fill('naughty', naughty);
+      const st = document.getElementById('stamp');
+      st.classList.remove('hit');
+      void st.offsetWidth;
+      st.classList.add('hit');
+    }
+    if (X.demo) {
+      const pool = ['NightOwl', 'PixelPanda', 'Kappa_Kid', 'LoyalViewer', 'BitsFan', 'SnowAngel', 'GingerSnap', 'xX_Elf_Xx', 'CozyCocoa', 'Rudolph42', 'TinselTown', 'JingleJam', 'FrostyBytes', 'MistleToad', 'YuleLog'];
+      let n = 8;
+      render(pool.slice(0, n));
+      setInterval(() => render(pool.slice(0, (n = n >= pool.length ? 8 : n + 2))), 4000);
+    } else {
+      const load = () => fetch('/overlay/chatters').then((r) => r.json()).then(render).catch(() => {});
+      load();
+      setInterval(load, 30000);
+    }
+  </script>
+</body>
+</html>

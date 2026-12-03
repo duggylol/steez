@@ -11,6 +11,7 @@ import { createStore } from './store.js';
 import { createFeatures, registerBotFeatures } from './features.js';
 import { runBootUpdate, createBackgroundUpdater, updateLog } from './updater.js';
 import { findSongSeek, findQueueUp, describeImports } from './importer.js';
+import { xmasOverlays, XMAS_STINGER_DIR } from './xmasOverlays.js';
 
 const require = createRequire(import.meta.url);
 // Testing: run with a throwaway profile, and optionally save screenshots of every page.
@@ -186,6 +187,7 @@ async function startCore() {
     { id: 'jackpot', module: 'Bot', name: 'Jackpot', path: '/overlay/jackpot', description: 'The !jackpot reel: slides up when a round starts, rolls to the winner, slides away when it’s done.', width: 1280, height: 400 },
     { id: 'plinko', module: 'Bot', name: 'Plinko', path: '/overlay/plinko', description: 'The !plinko board: slides up when someone drops balls, each viewer’s balls in their own color, slides away when it’s quiet.', width: 1000, height: 1000 },
     { id: 'poll', module: 'Bot', name: 'Polls & bets', path: '/overlay/alerts?widgets=poll,bets', description: 'Live poll and betting pools.', width: 1920, height: 1080 },
+    ...xmasOverlays,
   );
 
   // Feature modules (SongSeek, QueueUp)
@@ -354,6 +356,17 @@ function registerIpc() {
     // Some overlays live on another server (the subathon TV screen) and resolve their URL now.
     list: overlays.map((o) => (typeof o.url === 'function' ? { ...o, url: o.url() || '' } : o)),
   }));
+  // Stinger videos: OBS needs a real file on disk, so copy it out of the app to VideosSteez Stingers.
+  ipcMain.handle('steez:overlays:saveFile', (e, id) => {
+    const o = overlays.find((x) => x.id === id && x.file);
+    if (!o) throw new Error('No video for that overlay.');
+    const dir = path.join(app.getPath('videos'), 'Steez Stingers');
+    fs.mkdirSync(dir, { recursive: true });
+    const dest = path.join(dir, o.file);
+    fs.writeFileSync(dest, fs.readFileSync(path.join(here, ...XMAS_STINGER_DIR, o.file)));
+    shell.showItemInFolder(dest);
+    return dest;
+  });
   ipcMain.handle('steez:imports', () => describeImports(app.getPath('appData')));
   ipcMain.handle('steez:features:list', () => (features ? features.list() : []));
   ipcMain.handle('steez:features:set', (_e, id, on) => features.set(String(id), !!on));

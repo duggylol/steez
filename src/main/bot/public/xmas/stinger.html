@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Festive stinger</title>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+  canvas { width: 100%; height: 100%; display: block; }
+</style>
+</head>
+<body>
+  <canvas id="c" width="1920" height="1080"></canvas>
+  <script>
+    // Stinger transitions drawn on a canvas. They cover the whole screen at CUT ms, which is the
+    // "transition point" to set in OBS. The .webm files Steez ships were recorded from this page
+    // (?record=1); ?demo=1 loops one for the preview.
+    const params = new URLSearchParams(location.search);
+    const STYLE = params.get('style') || 'presents';
+    const W = 1920, H = 1080;
+    const DUR = { presents: 1800, blizzard: 1700, candy: 1500, ornament: 1600 }[STYLE] || 1800;
+    const CUT = Math.round(DUR / 2);
+    const c = document.getElementById('c');
+    const g = c.getContext('2d');
+    const NAMES = ['gift-red', 'gift-green', 'bauble-red', 'bauble-gold', 'candycane', 'gingerbread', 'snowflake', 'santahat'];
+    const imgs = {};
+    const load = () => Promise.all(NAMES.map((n) => new Promise((ok) => { const i = new Image(); i.onload = () => ok((imgs[n] = i)); i.onerror = ok; i.src = `img/${n}.webp`; })));
+    // a fixed random sequence, so the recorded file is the same every time
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+    const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+    // fast in, a beat of stillness while the screen is covered, fast out (OBS cuts in that beat)
+    const hold = (t) => (t < 0.5 ? 0.5 * (1 - Math.pow(1 - 2 * t, 3)) : 0.5 + 0.5 * Math.pow(2 * t - 1, 3));
+    const drawImg = (name, x, y, w, rot = 0, alpha = 1) => {
+      const im = imgs[name];
+      if (!im || !im.width) return;
+      const h = (w * im.height) / im.width;
+      g.save();
+      g.globalAlpha = alpha;
+      g.translate(x, y);
+      g.rotate(rot);
+      g.drawImage(im, -w / 2, -h / 2, w, h);
+      g.restore();
+    };
+    const snowflakePattern = (x0, y0, w, h, color, step = 120) => {
+      g.save();
+      g.beginPath();
+      g.rect(x0, y0, w, h);
+      g.clip();
+      g.strokeStyle = color;
+      g.lineWidth = 3;
+      g.lineCap = 'round';
+      for (let y = y0 - step; y < y0 + h + step; y += step) {
+        for (let x = -step; x < W + step; x += step) {
+          const cx = x + ((Math.round((y - y0) / step) % 2) * step) / 2, cy = y;
+          for (let k = 0; k < 6; k++) {
+            const a = (k * Math.PI) / 3;
+            g.beginPath();
+            g.moveTo(cx, cy);
+            g.lineTo(cx + Math.cos(a) * 18, cy + Math.sin(a) * 18);
+            g.stroke();
+          }
+        }
+      }
+      g.restore();
+    };
+
+    // ── Presents: a crimson curtain with gold snowflakes drops with a shower of presents ──
+    const shower = Array.from({ length: 46 }, () => ({ name: NAMES[Math.floor(rnd() * 7)], x: rnd() * W, off: rnd() * 700 - 150, w: 110 + rnd() * 130, rot: rnd() * 6.28, spin: (rnd() - 0.5) * 6 }));
+    function presents(t) {
+      const p = hold(clamp(t / DUR));
+      const CH = H * 1.7; // curtain height
+      const top = -CH - 700 + p * (CH + H + 1400); // the curtain (and its presents) start fully above the screen
+      const grad = g.createLinearGradient(0, top, 0, top + CH);
+      grad.addColorStop(0, '#e02a43');
+      grad.addColorStop(0.5, '#c4162f');
+      grad.addColorStop(1, '#8d0c22');
+      g.fillStyle = grad;
+      g.fillRect(0, top, W, CH);
+      snowflakePattern(0, top, W, CH, 'rgba(241,193,93,0.28)');
+      // gold trims on both edges
+      for (const y of [top, top + CH]) {
+        g.fillStyle = '#f1c15d';
+        g.fillRect(0, y - 6, W, 12);
+      }
+      for (const s of shower) {
+        const y = top + CH + s.off - 60;
+        drawImg(s.name, s.x, y, s.w, s.rot + s.spin * p, 1);
+        drawImg(s.name, (s.x + W / 2) % W, top - s.off * 0.6 + 40, s.w * 0.9, -s.rot - s.spin * p, 1);
+      }
+    }
+
+    // ── Blizzard: a wall of snow sweeps across with big spinning snowflakes ──────────
+    const flakes = Array.from({ length: 900 }, () => ({ x: rnd(), y: rnd() * H, r: 2 + rnd() * 7, a: 0.5 + rnd() * 0.5 }));
+    const bigFlakes = Array.from({ length: 16 }, () => ({ x: rnd(), y: rnd() * H, w: 120 + rnd() * 220, rot: rnd() * 6.28 }));
+    function blizzard(t) {
+      const p = hold(clamp(t / DUR));
+      const span = W * 2.1; // width of the white wall
+      const left = -span - 300 + p * (W + span + 600);
+      const grad = g.createLinearGradient(left - 300, 0, left + span + 300, 0);
+      grad.addColorStop(0, 'rgba(240,248,255,0)');
+      grad.addColorStop(0.14, 'rgba(240,248,255,1)');
+      grad.addColorStop(0.86, 'rgba(225,238,252,1)');
+      grad.addColorStop(1, 'rgba(225,238,252,0)');
+      g.fillStyle = grad;
+      g.fillRect(left - 300, 0, span + 600, H);
+      // icy blue tint across the middle
+      const tint = g.createLinearGradient(0, 0, 0, H);
+      tint.addColorStop(0, 'rgba(160,200,245,0.0)');
+      tint.addColorStop(1, 'rgba(160,200,245,0.35)');
+      g.fillStyle = tint;
+      g.fillRect(Math.max(0, left), 0, Math.max(0, Math.min(W, left + span) - Math.max(0, left)), H);
+      for (const f of flakes) {
+        const x = left - 400 + f.x * (span + 800) + Math.sin(t / 120 + f.y) * 8;
+        if (x < -20 || x > W + 20) continue;
+        g.fillStyle = `rgba(255,255,255,${f.a})`;
+        g.beginPath();
+        g.arc(x, f.y + t * 0.05 * f.r, f.r, 0, Math.PI * 2);
+        g.fill();
+      }
+      for (const b of bigFlakes) drawImg('snowflake', left - 200 + b.x * (span + 400), b.y, b.w, b.rot + t / 300, 0.95);
+    }
+
+    // ── Candy cane: diagonal red & white stripes slide through, a bauble pops in the middle ──
+    function candy(t) {
+      const p = hold(clamp(t / DUR));
+      const skew = H * 0.6;
+      const bandW = W * 1.5 + skew;
+      const x0 = -bandW - skew + p * (W + bandW + skew * 2);
+      g.save();
+      g.beginPath();
+      g.moveTo(x0 + skew, 0);
+      g.lineTo(x0 + skew + bandW, 0);
+      g.lineTo(x0 + bandW, H);
+      g.lineTo(x0, H);
+      g.closePath();
+      g.clip();
+      g.fillStyle = '#fff6ee';
+      g.fillRect(0, 0, W, H);
+      g.fillStyle = '#e3243b';
+      const stripe = 90;
+      for (let x = -H - stripe * 2 + ((t / 4) % (stripe * 2)); x < W + H; x += stripe * 2) {
+        g.beginPath();
+        g.moveTo(x, H);
+        g.lineTo(x + stripe, H);
+        g.lineTo(x + stripe + H, 0);
+        g.lineTo(x + H, 0);
+        g.closePath();
+        g.fill();
+      }
+      g.restore();
+      // gold edges on the band
+      g.strokeStyle = '#f1c15d';
+      g.lineWidth = 14;
+      for (const xx of [x0, x0 + bandW]) {
+        g.beginPath();
+        g.moveTo(xx + skew, 0);
+        g.lineTo(xx, H);
+        g.stroke();
+      }
+      // the bauble pops while the screen is covered
+      const pop = clamp(1 - Math.abs(t - CUT) / (DUR * 0.16));
+      if (pop > 0) drawImg('bauble-red', W / 2, H / 2, 380 * (0.6 + 0.4 * Math.sin(pop * Math.PI / 2)), Math.sin(t / 160) * 0.12, pop);
+    }
+
+    // ── Ornament: a giant bauble swings in and grows to fill the screen, then shrinks away ──
+    function ornament(t) {
+      const k = t / DUR;
+      // grow until the cut, shrink after
+      const grow = k < 0.5 ? ease(k * 2) : ease((1 - k) * 2);
+      const r = 30 + grow * Math.hypot(W, H) * 0.62;
+      const cx = W / 2 + Math.sin(k * Math.PI * 2) * 60 * (1 - grow), cy = H / 2 - (1 - grow) * 180;
+      const grad = g.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.05, cx, cy, r);
+      grad.addColorStop(0, '#ff8a96');
+      grad.addColorStop(0.25, '#e02a43');
+      grad.addColorStop(0.75, '#a8102a');
+      grad.addColorStop(1, '#5e0616');
+      g.fillStyle = grad;
+      g.beginPath();
+      g.arc(cx, cy, r, 0, Math.PI * 2);
+      g.fill();
+      g.save();
+      g.beginPath();
+      g.arc(cx, cy, r, 0, Math.PI * 2);
+      g.clip();
+      // gold swirl bands around the bauble
+      g.strokeStyle = 'rgba(241,193,93,0.85)';
+      g.lineWidth = Math.max(4, r * 0.035);
+      for (const f of [-0.25, 0.25]) {
+        g.beginPath();
+        g.ellipse(cx, cy + r * f, r * 1.02, r * 0.16, 0, 0, Math.PI * 2);
+        g.stroke();
+      }
+      snowflakePattern(0, cy - r * 0.12, W, r * 0.24, 'rgba(255,230,170,0.6)', Math.max(60, r * 0.18));
+      g.restore();
+      // the cap and loop on top
+      const capW = r * 0.32, capH = r * 0.16;
+      const cg = g.createLinearGradient(cx - capW / 2, 0, cx + capW / 2, 0);
+      cg.addColorStop(0, '#9a6a12');
+      cg.addColorStop(0.5, '#ffe7a3');
+      cg.addColorStop(1, '#9a6a12');
+      g.fillStyle = cg;
+      g.fillRect(cx - capW / 2, cy - r - capH * 0.6, capW, capH);
+      g.strokeStyle = '#d99a2b';
+      g.lineWidth = Math.max(3, r * 0.03);
+      g.beginPath();
+      g.arc(cx, cy - r - capH * 0.75, capW * 0.22, Math.PI, 0);
+      g.stroke();
+    }
+
+    const SCENES = { presents, blizzard, candy, ornament };
+    const draw = SCENES[STYLE] || presents;
+    let track = null; // while recording: every drawn frame is handed to the recorder
+    function frame(t) {
+      g.clearRect(0, 0, W, H);
+      seed = 7;
+      draw(t);
+      track?.requestFrame();
+    }
+
+    async function play(loop) {
+      await load();
+      const run = () =>
+        new Promise((done) => {
+          const t0 = performance.now();
+          const step = (now) => {
+            const t = now - t0;
+            frame(Math.min(t, DUR));
+            if (t < DUR) requestAnimationFrame(step);
+            else {
+              g.clearRect(0, 0, W, H);
+              track?.requestFrame();
+              done();
+            }
+          };
+          requestAnimationFrame(step);
+        });
+      if (loop) for (;;) { await run(); await new Promise((r) => setTimeout(r, 900)); }
+      return run();
+    }
+
+    if (params.has('record')) {
+      // Record one pass as a transparent VP9 WebM; window.__done holds it as base64.
+      (async () => {
+        await load();
+        const stream = c.captureStream(0);
+        track = stream.getVideoTracks()[0];
+        const rec = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp9', videoBitsPerSecond: 14e6 });
+        const parts = [];
+        rec.ondataavailable = (e) => e.data.size && parts.push(e.data);
+        rec.start();
+        // a few clear frames before and after, so the file starts and ends fully transparent
+        const blank = (ms) => new Promise((done) => { const t0 = performance.now(); const f = () => { g.clearRect(0, 0, W, H); track.requestFrame(); performance.now() - t0 < ms ? requestAnimationFrame(f) : done(); }; f(); });
+        await blank(100);
+        await play(false);
+        await blank(350);
+        // let the encoder catch up before stopping, or the last frames are lost
+        await new Promise((r) => setTimeout(r, 2500));
+        rec.stop();
+        await new Promise((r) => (rec.onstop = r));
+        const buf = await new Blob(parts, { type: 'video/webm' }).arrayBuffer();
+        let bin = '';
+        const bytes = new Uint8Array(buf);
+        for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        window.__done = { b64: btoa(bin), cut: CUT + 100, dur: DUR };
+      })();
+    } else if (params.has('at')) {
+      load().then(() => frame(Number(params.get('at'))));
+    } else play(params.has('demo') || params.has('loop'));
+  </script>
+</body>
+</html>

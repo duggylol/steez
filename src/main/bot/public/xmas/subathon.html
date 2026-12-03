@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Festive subathon countdown</title>
+<link rel="stylesheet" href="xmas.css" />
+<style>
+  body { display: grid; place-items: center; }
+  .sub { position: relative; display: flex; align-items: center; gap: 30px; padding: 26px 46px 26px 30px; width: min(96vw, 1080px); }
+  .wreath { width: 200px; flex: none; position: relative; }
+  .wreath > img { width: 100%; filter: drop-shadow(0 10px 14px rgba(0, 0, 0, 0.45)); }
+  .wreath .mid { position: absolute; left: 50%; top: 40%; width: 34%; transform: translate(-50%, -50%); }
+  .body { flex: 1; min-width: 0; }
+  .row { display: flex; align-items: center; gap: 14px; }
+  .badge { font: 700 14px/1 var(--sans); letter-spacing: 0.18em; text-transform: uppercase; padding: 7px 12px; border-radius: 99px; background: rgba(0, 0, 0, 0.3); color: var(--gold-soft); box-shadow: inset 0 0 0 1px rgba(241, 193, 93, 0.4); }
+  .badge.live { background: var(--crimson); color: #fff; box-shadow: none; }
+  .badge.live::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #fff; margin-right: 8px; vertical-align: 1px; animation: blink 1.2s infinite; }
+  @keyframes blink { 50% { opacity: 0.25; } }
+  .clock { font-size: 124px; line-height: 1; margin: 10px 0 14px; white-space: nowrap; }
+  .clock.roll .d > span { transition-duration: 0.35s; }
+  .paused .clock { opacity: 0.55; }
+  .stats { display: flex; gap: 10px; flex-wrap: wrap; }
+  .chip { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 12px; background: rgba(0, 0, 0, 0.26); font: 600 19px/1 var(--sans); color: var(--snow); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08); }
+  .chip b { color: var(--gold-soft); font-weight: 800; }
+  .chip img { width: 22px; }
+  .added { position: absolute; right: 60px; top: 30px; font: 800 44px/1 var(--sans); padding: 10px 18px; border-radius: 16px; background: linear-gradient(180deg, #fff3cf, var(--gold)); color: #5a2a00; box-shadow: var(--shadow); animation: added 2.4s cubic-bezier(0.2, 0.9, 0.3, 1.2) forwards; }
+  @keyframes added { 0% { transform: translateY(20px) scale(0.6); opacity: 0; } 15% { transform: translateY(0) scale(1.08); opacity: 1; } 25% { transform: scale(1); } 80% { opacity: 1; } 100% { transform: translateY(-30px); opacity: 0; } }
+  .ended .clock { font-size: 74px; }
+</style>
+</head>
+<body>
+  <div class="sub card" id="box">
+    <div class="wreath"><img id="wreath" /><img class="mid float" id="mid" /></div>
+    <div class="body">
+      <div class="row"><span class="badge live" id="state">Subathon</span><span class="eyebrow" id="label"></span></div>
+      <div class="clock num gold-text" id="clock"></div>
+      <div class="stats" id="stats"></div>
+    </div>
+  </div>
+  <script src="xmas.js"></script>
+  <script>
+    const box = document.getElementById('box');
+    box.insertAdjacentHTML('afterbegin', X.snowCap(11));
+    document.getElementById('wreath').src = X.img('wreath');
+    document.getElementById('mid').src = X.img('gift-red');
+    document.getElementById('label').textContent = X.params.get('label') || 'Time left on the clock';
+    const clockEl = document.getElementById('clock');
+    let timer = null, offset = 0, stats = {}, lastRemaining = null;
+    const pad = (n) => String(n).padStart(2, '0');
+    const fmtClock = (ms) => {
+      const s = Math.max(0, Math.round(ms / 1000));
+      return `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
+    };
+    const fmtShort = (secs) => {
+      const s = Math.round(secs), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+      return h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
+    };
+    // the clock text goes through the rolling digits, which only format numbers: set the text directly
+    const clockText = (t) => {
+      if (clockEl.dataset.t === t) return;
+      if (!clockEl.dataset.t || clockEl.dataset.t.length !== t.length) {
+        clockEl.innerHTML = '';
+        clockEl.classList.add('roll');
+        for (const ch of t) clockEl.insertAdjacentHTML('beforeend', /\d/.test(ch) ? `<span class="d"><span>${'0123456789'.split('').map((n) => `<i>${n}</i>`).join('')}</span></span>` : `<span class="sep">${ch}</span>`);
+      }
+      [...t].forEach((ch, i) => /\d/.test(ch) && (clockEl.children[i].firstChild.style.transform = `translateY(${-Number(ch)}em)`));
+      clockEl.dataset.t = t;
+    };
+    const remaining = () => (!timer ? 0 : timer.running ? timer.endsAt - (Date.now() + offset) : timer.remaining);
+    function draw() {
+      if (!timer) return;
+      const ended = timer.ended || (timer.running && remaining() <= 0);
+      box.classList.toggle('ended', !!ended);
+      box.classList.toggle('paused', !timer.running && !ended);
+      const st = document.getElementById('state');
+      st.textContent = ended ? 'Complete' : timer.running ? 'Live' : 'Paused';
+      st.className = `badge ${timer.running && !ended ? 'live' : ''}`;
+      if (ended) {
+        clockEl.classList.remove('roll');
+        clockEl.dataset.t = '';
+        clockEl.textContent = 'Merry Christmas!';
+        clockEl.className = 'clock title gold-text';
+      } else {
+        if (!clockEl.classList.contains('num')) clockEl.className = 'clock num gold-text';
+        clockText(fmtClock(remaining()));
+      }
+    }
+    function drawStats() {
+      const chips = [];
+      if (stats.subs != null) chips.push(`<span class="chip"><img src="${X.img('gift-red')}"><b>${X.fmt(stats.subs)}</b> subs</span>`);
+      if (stats.bits) chips.push(`<span class="chip"><img src="${X.img('bauble-gold')}"><b>${X.fmt(stats.bits)}</b> bits</span>`);
+      if (stats.timeAdded) chips.push(`<span class="chip"><img src="${X.img('snowflake')}"><b>+${fmtShort(stats.timeAdded)}</b> added</span>`);
+      document.getElementById('stats').innerHTML = chips.join('');
+    }
+    function setTimer(t) {
+      offset = (t.serverNow || Date.now()) - Date.now();
+      const before = lastRemaining;
+      timer = t;
+      const now = remaining();
+      // time was added: show how much
+      if (before != null && now - before > 4000 && !t.ended) {
+        const el = document.createElement('div');
+        el.className = 'added';
+        el.textContent = `+${fmtShort((now - before) / 1000)}`;
+        box.append(el);
+        X.sparkle(el, 26);
+        setTimeout(() => el.remove(), 2500);
+      }
+      lastRemaining = now;
+      draw();
+    }
+    setInterval(() => {
+      draw();
+      if (timer) lastRemaining = remaining();
+    }, 250);
+
+    if (X.demo) {
+      let endsAt = Date.now() + (5 * 3600 + 42 * 60 + 10) * 1000;
+      stats = { subs: 42, bits: 12300, timeAdded: 22320 };
+      drawStats();
+      setTimer({ running: true, endsAt, serverNow: Date.now() });
+      setInterval(() => {
+        endsAt += 300000;
+        stats.subs += 1;
+        stats.timeAdded += 300;
+        drawStats();
+        setTimer({ running: true, endsAt, serverNow: Date.now() });
+      }, 5000);
+    } else {
+      const open = () => {
+        const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/subathon/public-ws`);
+        ws.onmessage = (ev) => {
+          let m;
+          try { m = JSON.parse(ev.data); } catch { return; }
+          if (m.t === 'init') {
+            stats = m.state.stats || {};
+            drawStats();
+            lastRemaining = null;
+            setTimer(m.state.timer);
+          } else if (m.t === 'timer') setTimer(m.timer);
+          else if (m.t === 'stats') {
+            stats = m.stats || stats;
+            drawStats();
+          }
+        };
+        ws.onclose = () => setTimeout(open, 3000);
+      };
+      open();
+    }
+  </script>
+</body>
+</html>
