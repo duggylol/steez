@@ -24,6 +24,8 @@ const TwitchChat = require('./lib/twitch.cjs');
 const Donations = require('./lib/donations.cjs');
 const { createDb, randomCode } = require('./lib/store.cjs');
 const { createTunnel } = require('./lib/tunnel.cjs');
+const { parseGoalList } = require('./lib/goalList.cjs');
+const { cleanGoalStyle } = require('./lib/goalStyle.cjs');
 
 const PUB = path.join(__dirname, 'public');
 const EFFECTS = ['pop', 'slide', 'glow', 'confetti', 'fireworks', 'shockwave', 'coinrain', 'rainbow'];
@@ -271,6 +273,7 @@ function createSubathon(opts) {
       donationsEnabled: s.donation.provider !== 'none', mediaPaused: s.mediaPaused,
       tiktokEnabled: s.tiktok.enabled !== false && D().tiktokRules.some((r) => r.enabled !== false),
       overlay: s.overlay,
+      goalList: { title: (s.goalList && s.goalList.title) || '', style: cleanGoalStyle({}, s.goalList && s.goalList.style) },
     };
   }
   function publicState() {
@@ -743,6 +746,10 @@ function createSubathon(opts) {
         }));
       }
     }
+    if (i.goalList && i.goalList.style) {
+      s.goalList = { title: '', text: '', ...s.goalList };
+      s.goalList.style = cleanGoalStyle(i.goalList.style, i.goalList.reset ? {} : s.goalList.style);
+    }
     if (i.overlay) {
       const ov = s.overlay;
       ov.style = ['steez', 'glass', 'neon', 'minimal'].includes(i.overlay.style) ? i.overlay.style : ov.style;
@@ -934,6 +941,33 @@ function createSubathon(opts) {
       store.save();
       refreshAll();
       res.json({ ok: true, goal: g });
+    });
+    // Steez: paste a whole list ("5 subs: Spin the wheel", one per line) to replace the goals.
+    // Goals that were already marked done stay done when the same goal is pasted again.
+    r.put('/api/goal-list', requireAdmin, (req, res) => {
+      const text = str((req.body || {}).text, '', 20000);
+      const { title, goals } = parseGoalList(text);
+      if (!goals.length) return res.status(400).json({ error: 'No goals found. Put one per line, like “5 subs: Spin the punishment wheel”.' });
+      const key = (g) => g.metric + '|' + g.target + '|' + String(g.title).toLowerCase();
+      const old = new Map(D().goals.map((g) => [key(g), g]));
+      D().goals = goals.map((g) => {
+        const prev = old.get(key(g));
+        return { id: prev ? prev.id : crypto.randomUUID(), title: g.title, description: '', metric: g.metric, target: g.target, progress: 0, done: !!(prev && prev.done) };
+      });
+      D().settings.goalList = { ...D().settings.goalList, title, text };
+      store.save();
+      refreshAll();
+      res.json({ ok: true, title, count: goals.length });
+    });
+    // Steez: the look of the "Sub goal list" overlay (any subset of fields; reset = back to defaults).
+    r.put('/api/goal-style', requireAdmin, (req, res) => {
+      const b = req.body || {};
+      const s = D().settings;
+      s.goalList = { title: '', text: '', ...s.goalList };
+      s.goalList.style = cleanGoalStyle(b.style, b.reset ? {} : s.goalList.style);
+      store.save();
+      refreshAll();
+      res.json({ ok: true, style: s.goalList.style });
     });
     r.post('/api/goals/reorder', requireAdmin, (req, res) => {
       const ids = Array.isArray(req.body.ids) ? req.body.ids : [];
@@ -1455,6 +1489,8 @@ function createSubathon(opts) {
     appWss,
     publicWss,
     overlayFile: path.join(PUB, 'overlay.html'),
+    goalsOverlayFile: path.join(PUB, 'goals.html'),
+    countdownOverlayFile: path.join(PUB, 'countdown.html'),
     handleTiktokGift,
     setTiktokStatus,
     setEnabled,

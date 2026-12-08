@@ -444,6 +444,49 @@ test('alert effects scale with the size of the support', () => {
   sub.db.settings.effects.tiers[1].effect = 'glow';
 });
 
+test('a pasted goal list replaces the goals, keeps done ones done, and reaches overlays', async () => {
+  reset();
+  const bad = await appReq('PUT', '/api/goal-list', { text: 'no numbers here' });
+  assert.equal(bad.status, 400);
+  await appReq('PUT', '/api/goal-list', { text: 'HAMATHON SUB GOALS\n5 subs: Spin the wheel\n10 Subs: Cooking stream' });
+  assert.deepEqual(sub.db.goals.map((g) => [g.target, g.metric, g.title]), [[5, 'subs', 'Spin the wheel'], [10, 'subs', 'Cooking stream']]);
+  sub.db.goals[0].done = true;
+  const keptId = sub.db.goals[0].id;
+  const r = await (await appReq('PUT', '/api/goal-list', { text: 'HAMATHON SUB GOALS\n5 subs: Spin the wheel\n25 subs: 24 hours awake' })).json();
+  assert.equal(r.count, 2);
+  assert.equal(sub.db.goals[0].id, keptId);
+  assert.equal(sub.db.goals[0].done, true);
+  assert.equal(sub.db.goals[1].done, false);
+  assert.equal(sub.db.settings.goalList.text.split('\n').length, 3);
+
+  const ws = new WebSocket(APP.replace('http', 'ws').replace('/subathon', '') + '/subathon/public-ws');
+  const init = await new Promise((res) => ws.on('message', (d) => res(JSON.parse(String(d)))));
+  ws.close();
+  assert.equal(init.state.settings.goalList.title, 'HAMATHON SUB GOALS');
+  assert.equal(init.state.goals.length, 2);
+  assert.equal(init.state.settings.goalList.text, undefined, 'overlays only get the heading');
+  assert.equal(init.state.settings.goalList.style.look, 'clean');
+  sub.db.goals = [];
+});
+
+test('the goal overlay look can be changed bit by bit and reset', async () => {
+  let r = await (await appReq('PUT', '/api/goal-style', { style: { align: 'right', accent: '#FF0000', size: 999, look: 'nope', showBar: false } })).json();
+  assert.equal(r.style.align, 'right');
+  assert.equal(r.style.accent, '#ff0000');
+  assert.equal(r.style.size, 200, 'clamped');
+  assert.equal(r.style.look, 'clean', 'bad values are ignored');
+  assert.equal(r.style.showBar, false);
+  r = await (await appReq('PUT', '/api/goal-style', { style: { font: 'impact' } })).json();
+  assert.equal(r.style.align, 'right', 'other fields are kept');
+  assert.equal(sub.db.settings.goalList.style.font, 'impact');
+  await appReq('PUT', '/api/goal-list', { text: '5 subs: x' });
+  assert.equal(sub.db.settings.goalList.style.font, 'impact', 'pasting a list keeps the look');
+  r = await (await appReq('PUT', '/api/goal-style', { reset: true, style: {} })).json();
+  assert.equal(r.style.align, 'left');
+  assert.equal(r.style.font, 'outfit');
+  sub.db.goals = [];
+});
+
 test('the menu overlay page is served on both doors', async () => {
   assert.equal((await fetch(`http://127.0.0.1:${sub.lanState().boundPort}/overlay/menu`)).status, 200);
   const ws = new WebSocket(APP.replace('http', 'ws').replace('/subathon', '') + '/subathon/public-ws');

@@ -133,6 +133,24 @@ async function init(ctx) {
   ctx.server.addUpgrade('/subathon/public-ws', sub.publicWss);
   ctx.server.router.get('/overlay/subathon-menu', (req, res) => res.sendFile(sub.overlayFile));
 
+  ctx.server.router.get('/overlay/subathon-goals', (req, res) => res.sendFile(sub.goalsOverlayFile));
+  ctx.server.router.get('/overlay/subathon-countdown', (req, res) => res.sendFile(sub.countdownOverlayFile));
+  ctx.overlays.register({
+    id: 'subathon-countdown',
+    name: 'Days-left countdown',
+    path: '/overlay/subathon-countdown',
+    description: 'The subathon clock on a transparent background: days big on the left, then hours, minutes and seconds, with the seconds slowly cycling through every color. Options: &label=YOUR TEXT, &speed=6 (seconds per color cycle), &rgb=0, &color=ffffff, &shadow=0.',
+    width: 1200,
+    height: 440,
+  });
+  ctx.overlays.register({
+    id: 'subathon-goals',
+    name: 'Sub goal list',
+    path: '/overlay/subathon-goals',
+    description: 'Your subathon sub count, a bar to the next goal and the next few rewards. Paste your list and change the look (transparent or card, alignment, colors, font, size, what shows) under Subathon → Goals.',
+    width: 560,
+    height: 340,
+  });
   ctx.overlays.register({
     id: 'subathon-menu',
     name: 'Wake-up menu',

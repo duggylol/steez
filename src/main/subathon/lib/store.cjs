@@ -4,6 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { GOAL_STYLE_DEFAULTS } = require('./goalStyle.cjs');
 
 function randomCode(len) {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -63,6 +64,8 @@ function defaults() {
         ],
       },
       // Steez: the OBS "wake-up menu" overlay
+      // Steez: the pasted goal list (raw text, kept so the box shows it again) and its heading
+      goalList: { title: '', text: '', style: { ...GOAL_STYLE_DEFAULTS } },
       overlay: { style: 'steez', interval: 3, showDescription: true, showPrices: true, showCode: true, showTiktok: true, header: 'WAKE-UP MENU' },
     },
     timer: { running: false, endsAt: 0, remaining: 4 * 3600 * 1000, ended: false, startedAt: 0 },

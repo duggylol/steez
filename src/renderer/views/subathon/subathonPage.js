@@ -665,7 +665,144 @@ export function mountSubathonPage(root) {
 
   // ═══ GOALS ═════════════════════════════════════════════════
   const goalList = h('div', { class: 'smp-goals' });
-  add(sections.goals, 
+  // Paste a whole list ("5 subs: Spin the wheel", one per line). The first line can be a heading.
+  const pasteBox = h('textarea', { class: 'smp-paste', rows: 9, spellcheck: 'false',
+    placeholder: 'SUB GOALS\n5 subs: Spin the punishment wheel\n10 subs: Cooking stream\n25 subs: 24 hours awake\n…' });
+  const pasteInfo = h('div', { class: 'help grow' });
+  let pasteFilled = false;
+  const goalLine = /^\s*(?:[-*•·>]+\s*)?\$?\s*\d[\d,.]*\s*k?\s*([a-z][a-z ]{0,14}?)?\s*(?::|-|–|—|=|→|->|\)|\|)\s*\S/i;
+  function pasteCount() {
+    const lines = pasteBox.value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const n = lines.filter((l) => goalLine.test(l)).length;
+    const head = lines.find((l) => !goalLine.test(l));
+    pasteInfo.textContent = n ? `${n} goal${n === 1 ? '' : 's'} found${head ? ` · heading: “${head.slice(0, 60)}”` : ''}` : 'One goal per line, like “5 subs: Spin the punishment wheel”. A first line without a number becomes the heading.';
+  }
+  pasteBox.addEventListener('input', pasteCount);
+  function fillPaste() {
+    if (pasteFilled || !S.settings) return;
+    pasteFilled = true;
+    pasteBox.value = (S.settings.goalList && S.settings.goalList.text) || '';
+    pasteCount();
+  }
+  // ─── Goal overlay: live preview + look ───
+  const GS_DEFAULTS = { look: 'clean', align: 'left', font: 'outfit', size: 100, text: '#ffffff', accent: '#a970ff', accent2: '#00e5ff', done: '#3ddc97', cardColor: '#121218', cardOpacity: 88, shadow: 'soft', barHeight: 8, upper: true, showTitle: true, showCount: true, showBar: true, showToGo: true, showDone: true, showMore: true, celebrate: true, next: 3 };
+  let GS = { ...GS_DEFAULTS };
+  let gsFilled = false;
+  const gsPending = {};
+  let gsTimer = null;
+  const gsSave = (patch, wait = 0) => {
+    Object.assign(GS, patch);
+    Object.assign(gsPending, patch);
+    clearTimeout(gsTimer);
+    gsTimer = setTimeout(safe(async () => {
+      const style = { ...gsPending };
+      for (const k of Object.keys(gsPending)) delete gsPending[k];
+      await api.put(A('/goal-style'), { style });
+    }), wait);
+  };
+  const gsInputs = {};
+  const seg = (key, opts) => {
+    const wrap = h('div', { class: 'smp-seg' });
+    const paint = () => wrap.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === GS[key]));
+    for (const [v, label] of opts) wrap.append(h('button', { type: 'button', 'data-v': v, onclick: () => (gsSave({ [key]: v }), paint(), syncGs()) }, label));
+    gsInputs[key] = { fill: paint };
+    return wrap;
+  };
+  const sel = (key, opts) => {
+    const s = h('select', {}, opts.map(([v, label]) => h('option', { value: v }, label)));
+    s.addEventListener('change', () => (gsSave({ [key]: s.value }), syncGs()));
+    gsInputs[key] = { fill: () => (s.value = GS[key]) };
+    return s;
+  };
+  const colorIn = (key) => {
+    const c = h('input', { type: 'color' });
+    const code = h('span', { class: 'mono small faint' });
+    c.addEventListener('input', () => ((code.textContent = c.value), gsSave({ [key]: c.value }, 250)));
+    gsInputs[key] = { fill: () => ((c.value = GS[key]), (code.textContent = GS[key])) };
+    return h('div', { class: 'row nowrap smp-color' }, c, code);
+  };
+  const range = (key, min, max, suffix) => {
+    const r = h('input', { type: 'range', min, max, step: 1 });
+    const out = h('span', { class: 'mono small smp-range-val' });
+    r.addEventListener('input', () => ((out.textContent = r.value + suffix), gsSave({ [key]: Number(r.value) }, 200)));
+    gsInputs[key] = { fill: () => ((r.value = GS[key]), (out.textContent = GS[key] + suffix)) };
+    return h('div', { class: 'row nowrap smp-range' }, r, out);
+  };
+  const toggle = (key, label) => {
+    const c = h('input', { type: 'checkbox' });
+    c.addEventListener('change', () => gsSave({ [key]: c.checked }));
+    gsInputs[key] = { fill: () => (c.checked = !!GS[key]) };
+    return check(c, label);
+  };
+  const cardOnly = [];
+  function syncGs() {
+    for (const k of Object.keys(gsInputs)) gsInputs[k].fill();
+    cardOnly.forEach((el) => (el.hidden = GS.look !== 'card'));
+  }
+  function fillGs(force) {
+    if ((gsFilled && !force) || !S.settings) return;
+    gsFilled = true;
+    GS = { ...GS_DEFAULTS, ...((S.settings.goalList && S.settings.goalList.style) || {}) };
+    syncGs();
+  }
+
+  const preview = h('div', { class: 'smp-gpreview' });
+  const frame = h('iframe', { title: 'Goal overlay preview', tabindex: '-1', sandbox: 'allow-scripts allow-same-origin' });
+  preview.append(frame);
+  let overlayUrl = '';
+  steezInfo().then((i) => {
+    overlayUrl = (i.baseUrl || '') + '/overlay/subathon-goals';
+    frame.src = overlayUrl + '?preview=1';
+  });
+  new ResizeObserver(() => (frame.style.transform = `scale(${preview.clientWidth / 560})`)).observe(preview);
+
+  const field2 = (label, input) => h('label', { class: 'field' }, h('span', {}, label), input);
+  const cardColorF = field2('Card color', colorIn('cardColor'));
+  const cardOpacityF = field2('Card opacity', range('cardOpacity', 0, 100, '%'));
+  cardOnly.push(cardColorF, cardOpacityF);
+
+  add(sections.goals,
+    h('div', { class: 'smp-goal-top' },
+      h('div', { class: 'card smp-paste-card' },
+        h('h3', {}, 'Paste your goal list'),
+        hint('Each line becomes a sub goal that fills up from the subathon’s sub count.'),
+        pasteBox,
+        h('div', { class: 'row', style: 'margin-top:10px' }, pasteInfo,
+          btn('Use this list', safe(async () => {
+            if (!pasteBox.value.trim()) throw localErr('Paste your goals first.');
+            if (S.goals.length && !confirm(`This replaces your ${S.goals.length} current goal${S.goals.length === 1 ? '' : 's'} with the pasted list. Goals already marked done stay done.`)) return;
+            const r = await api.put(A('/goal-list'), { text: pasteBox.value });
+            toast(`Loaded ${r.count} goals`);
+          }), 'primary'))),
+      h('div', { class: 'card smp-preview-card' },
+        h('div', { class: 'row' }, h('h3', { class: 'grow', style: 'margin:0' }, 'Goal overlay'),
+          btn('Copy OBS link', () => overlayUrl && copy(overlayUrl), 'sm')),
+        hint('Live preview. Add the link as a Browser source in OBS (560 × 340). Changes below show up in OBS straight away.'),
+        preview)),
+    h('div', { class: 'card smp-style-card' },
+      h('div', { class: 'row', style: 'margin-bottom:6px' }, h('h3', { class: 'grow', style: 'margin:0' }, 'Overlay style'),
+        btn('Reset to default', safe(async () => {
+          const r = await api.put(A('/goal-style'), { reset: true, style: {} });
+          GS = { ...GS_DEFAULTS, ...r.style };
+          syncGs();
+        }), 'sm')),
+      h('div', { class: 'smp-style-grid' },
+        field2('Look', seg('look', [['clean', 'Clean'], ['card', 'Card']])),
+        field2('Align text', seg('align', [['left', 'Left'], ['center', 'Center'], ['right', 'Right']])),
+        field2('Font', sel('font', [['outfit', 'Outfit (modern)'], ['system', 'Segoe UI'], ['impact', 'Impact (heavy)'], ['fraunces', 'Fraunces (serif)'], ['mono', 'Monospace']])),
+        field2('Text shadow', sel('shadow', [['none', 'None'], ['soft', 'Soft'], ['strong', 'Strong'], ['outline', 'Outline']])),
+        field2('Size', range('size', 50, 200, '%')),
+        field2('Bar thickness', range('barHeight', 2, 24, 'px')),
+        field2('Upcoming goals listed', range('next', 0, 10, '')),
+        field2('Text color', colorIn('text')),
+        field2('Accent', colorIn('accent')),
+        field2('Accent 2 (gradient end)', colorIn('accent2')),
+        field2('Unlocked color', colorIn('done')),
+        cardColorF, cardOpacityF),
+      h('div', { class: 'smp-style-checks' },
+        toggle('showTitle', 'Heading'), toggle('upper', 'UPPERCASE heading'), toggle('showCount', 'Sub count'), toggle('showBar', 'Progress bar'),
+        toggle('showToGo', '“To go” count'), toggle('showDone', 'Last unlocked goal'), toggle('showMore', '“+N more” line'), toggle('celebrate', 'Celebrate unlocks'))),
+
     h('div', { class: 'row', style: 'margin-bottom:14px' },
       h('div', { class: 'grow muted' }, 'Shown on the TV and the viewer page. Progress updates automatically.'),
       btn('+ Add goal', safe(async () => {
@@ -1356,6 +1493,8 @@ export function mountSubathonPage(root) {
     renderSafe(tkRules, renderTiktok);
     fillOverlay();
     renderSafe(goalList, renderGoals);
+    fillPaste();
+    fillGs();
     renderPriceFire();
     renderHow();
     renderQuickMoney();

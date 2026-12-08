@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sub goal list</title>
+<style>
+  /* OBS browser source. The look (clean or card, alignment, colors, font, size, what shows) is set
+     in Steez → Subathon → Goals and arrives with the subathon state, so it changes live in OBS.
+     Everything scales with the source width (designed at 560px) times the Size setting. */
+  @font-face { font-family: 'Outfit'; src: url(/overlay/xmas/fonts/outfit.woff2) format('woff2'); font-weight: 100 900; }
+  @font-face { font-family: 'Fraunces'; src: url(/overlay/xmas/fonts/fraunces.woff2) format('woff2'); font-weight: 100 900; }
+  :root {
+    --size: 1; --u: calc(100vw / 560 * var(--size));
+    --text: #ffffff; --accent: #a970ff; --accent2: #00e5ff; --done: #3ddc97;
+    --card: rgba(18, 18, 24, 0.88); --bar: calc(var(--u) * 8);
+    --font: 'Outfit', 'Segoe UI', system-ui, sans-serif;
+    --shadow: none;
+  }
+  html, body { margin: 0; background: transparent !important; overflow: hidden; }
+  body { font-family: var(--font); color: var(--text); -webkit-font-smoothing: antialiased; }
+  [hidden] { display: none !important; }
+
+  .wrap { position: relative; margin: calc(var(--u) * 6); text-shadow: var(--shadow); }
+  .inner { transition: opacity 0.35s ease; }
+  .wrap.card { padding: calc(var(--u) * 18) calc(var(--u) * 20) calc(var(--u) * 16); border-radius: calc(var(--u) * 20); background: var(--card);
+    border: 1px solid rgba(255, 255, 255, 0.08); box-shadow: 0 calc(var(--u) * 10) calc(var(--u) * 30) rgba(0, 0, 0, 0.3); overflow: hidden; }
+  .wrap.card::before { content: ''; position: absolute; inset: 0 0 auto; height: calc(var(--u) * 3); background: linear-gradient(90deg, var(--accent), var(--accent2)); }
+
+  .title { font-weight: 800; font-size: calc(var(--u) * 15); letter-spacing: 0.14em; color: var(--text); opacity: 0.72; margin-bottom: calc(var(--u) * 8); overflow-wrap: anywhere; }
+  .upper .title { text-transform: uppercase; }
+
+  .goal { display: flex; align-items: baseline; gap: calc(var(--u) * 10); }
+  .pill { flex: none; font-weight: 800; font-size: calc(var(--u) * 13); letter-spacing: 0.08em; text-transform: uppercase; text-shadow: none; padding: calc(var(--u) * 3) calc(var(--u) * 10);
+    border-radius: 99px; background: linear-gradient(90deg, var(--accent), var(--accent2)); color: #0d0d12; transform: translateY(calc(var(--u) * -2)); white-space: nowrap; }
+  .reward { min-width: 0; font-weight: 700; font-size: calc(var(--u) * 24); line-height: 1.18; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+  .bar { position: relative; margin-top: calc(var(--u) * 10); height: var(--bar); border-radius: 99px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
+  .wrap.clean .bar { background: rgba(255, 255, 255, 0.22); }
+  .wrap.clean.shadowed .bar { box-shadow: 0 calc(var(--u) * 2) calc(var(--u) * 6) rgba(0, 0, 0, 0.45); }
+  .bar i { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: inherit; overflow: hidden; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width 0.9s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .bar i::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent); transform: translateX(-100%); animation: shine 3.2s ease-in-out infinite; }
+  @keyframes shine { 60%, 100% { transform: translateX(100%); } }
+  .right .bar i { inset: 0 0 0 auto; background: linear-gradient(270deg, var(--accent), var(--accent2)); }
+  .right .bar i::after { animation-direction: reverse; }
+
+  .meta { margin-top: calc(var(--u) * 7); font-size: calc(var(--u) * 14); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .meta .dim { opacity: 0.62; }
+  .meta .sep { margin: 0 0.5em; }
+  .meta b { font-weight: 800; font-size: calc(var(--u) * 17); }
+  .meta b.bump { display: inline-block; animation: bump 0.6s ease; }
+  @keyframes bump { 30% { transform: scale(1.3); color: var(--accent2); } }
+
+  .list { list-style: none; margin: calc(var(--u) * 12) 0 0; padding: 0; display: grid; gap: calc(var(--u) * 6); }
+  .card .list { padding-top: calc(var(--u) * 10); border-top: 1px solid rgba(255, 255, 255, 0.08); }
+  .list li { display: flex; align-items: baseline; gap: calc(var(--u) * 10); font-size: calc(var(--u) * 16); font-weight: 500; min-width: 0; }
+  .list .n { flex: none; min-width: calc(var(--u) * 44); font-weight: 800; color: var(--accent2); font-variant-numeric: tabular-nums; }
+  .left .list .n { text-align: right; }
+  .list .t { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0.9; }
+  .list li.done .n { color: var(--done); }
+  .list li.done .t { opacity: 0.5; text-decoration: line-through; }
+  .list li.more { font-size: calc(var(--u) * 13); font-weight: 600; }
+  .list li.more .n, .list li.more .t { color: var(--text); opacity: 0.5; }
+
+  /* alignment */
+  .center { text-align: center; }
+  .center .goal, .center .list li { justify-content: center; }
+  .center .list .n { min-width: 0; }
+  .right { text-align: right; }
+  .right .goal, .right .list li { flex-direction: row-reverse; }
+  .right .list .n { text-align: left; }
+
+  .alldone { font-weight: 800; font-size: calc(var(--u) * 24); color: var(--accent2); }
+  .empty { font-size: calc(var(--u) * 15); opacity: 0.6; }
+
+  /* "Goal unlocked" moment */
+  .unlock { position: absolute; inset: 0; display: grid; align-content: center; padding: inherit; border-radius: inherit; opacity: 0; pointer-events: none; transition: opacity 0.35s ease; }
+  .wrap.card .unlock { background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #0d0d12; text-shadow: none; }
+  .unlock small { font-weight: 800; font-size: calc(var(--u) * 15); letter-spacing: 0.3em; text-transform: uppercase; color: var(--accent2); }
+  .wrap.card .unlock small { color: inherit; opacity: 0.75; }
+  .unlock div { margin-top: calc(var(--u) * 6); font-weight: 800; font-size: calc(var(--u) * 28); line-height: 1.15; }
+  .wrap.celebrating .inner { opacity: 0; }
+  .wrap.celebrating .unlock { opacity: 1; animation: pop 0.5s ease; }
+  @keyframes pop { 0% { transform: scale(0.94); } 60% { transform: scale(1.02); } }
+</style>
+</head>
+<body>
+  <div class="wrap" id="wrap" hidden>
+    <div class="inner">
+      <div class="title" id="title"></div>
+      <div id="main">
+        <div class="goal"><span class="pill" id="pill"></span><span class="reward" id="reward"></span></div>
+        <div class="bar" id="bar"><i id="fill"></i></div>
+        <div class="meta" id="meta"></div>
+      </div>
+      <div class="alldone" id="alldone" hidden>Every goal unlocked!</div>
+      <div class="empty" id="empty" hidden>Paste your goal list in Steez → Subathon → Goals.</div>
+      <ul class="list" id="list"></ul>
+    </div>
+    <div class="unlock" id="unlock"><small>Goal unlocked</small><div id="unlockText"></div></div>
+  </div>
+<script>
+  // ?demo=1 sample goals (with your saved look) · ?preview=1 your goals, or samples if there are none
+  // ?next=2 / ?done=0 override the saved "upcoming goals" / "last unlocked" settings for this copy only
+  const P = new URLSearchParams(location.search);
+  const DEMO = P.get('demo') === '1';
+  const PREVIEW = P.get('preview') === '1';
+  const UNIT = { subs: ['sub', 'subs'], bits: ['bit', 'bits'], coins: ['coin', 'coins'], time: ['hour', 'hours'], donations: ['', ''], manual: ['', ''] };
+  const FONTS = {
+    outfit: "'Outfit', 'Segoe UI', system-ui, sans-serif",
+    fraunces: "'Fraunces', Georgia, serif",
+    system: "'Segoe UI', system-ui, -apple-system, sans-serif",
+    mono: "Consolas, 'Cascadia Mono', ui-monospace, monospace",
+    impact: "Impact, 'Arial Black', 'Segoe UI Black', sans-serif",
+  };
+  const u = (n) => `calc(var(--u) * ${n})`;
+  const SHADOWS = {
+    none: 'none',
+    soft: `0 ${u(2)} ${u(8)} rgba(0,0,0,.65)`,
+    strong: `0 ${u(1)} ${u(2)} rgba(0,0,0,.9), 0 ${u(2)} ${u(12)} rgba(0,0,0,.85)`,
+    outline: `${u(-1.5)} ${u(-1.5)} 0 #000, ${u(1.5)} ${u(-1.5)} 0 #000, ${u(-1.5)} ${u(1.5)} 0 #000, ${u(1.5)} ${u(1.5)} 0 #000, 0 ${u(2)} ${u(6)} rgba(0,0,0,.6)`,
+  };
+  const SAMPLE = [[5, 'Spin the punishment wheel'], [10, 'Cooking stream'], [25, '24 hours awake'], [50, 'One Chip Challenge'], [75, 'Eat an edible'], [100, 'Needle in haystack + 7 more days'], [150, '$100 gambling segment'], [200, '24 hour IRL stream + mukbang of chats choice'], [250, 'Shave head + Platinum dye'], [300, 'Thrift what chat chooses'], [400, '24 hour camping stream in winter'], [500, 'Run 5 miles in extreme cold'], [1000, 'Tattoo on stream']];
+  const sampleSubs = Number(P.get('subs')) || 37;
+  const sampleGoals = SAMPLE.map(([target, t], i) => ({ id: 's' + i, title: t, metric: 'subs', target, current: sampleSubs }));
+
+  const $ = (id) => document.getElementById(id);
+  const fmt = (n) => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  let symbol = '$';
+  const amount = (n, metric) => (metric === 'donations' ? symbol + fmt(n) : fmt(n));
+  const unit = (n, metric) => (UNIT[metric] || UNIT.manual)[Number(n) === 1 ? 0 : 1];
+  const isDone = (g) => !!(g.done || (g.target > 0 && g.current >= g.target));
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  };
+
+  let title = '', goals = [], style = {}, lastShown = null;
+
+  function applyStyle() {
+    const s = style;
+    const r = document.documentElement.style;
+    r.setProperty('--size', (Number(s.size) || 100) / 100);
+    for (const k of ['text', 'accent', 'accent2', 'done']) if (s[k]) r.setProperty('--' + k, s[k]);
+    r.setProperty('--font', FONTS[s.font] || FONTS.outfit);
+    r.setProperty('--shadow', SHADOWS[s.shadow || 'soft'] || 'none');
+    r.setProperty('--bar', u(Number(s.barHeight) || 8));
+    const c = /^#([0-9a-f]{6})$/i.exec(s.cardColor || '#121218');
+    const n = parseInt(c ? c[1] : '121218', 16);
+    r.setProperty('--card', `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${(s.cardOpacity ?? 88) / 100})`);
+    const w = $('wrap');
+    const keep = w.classList.contains('celebrating') ? 'celebrating' : '';
+    w.className = ['wrap', s.look === 'card' ? 'card' : 'clean', s.align || 'left', s.upper !== false ? 'upper' : '', (s.shadow || 'soft') !== 'none' ? 'shadowed' : '', keep].filter(Boolean).join(' ');
+  }
+
+  function draw() {
+    const s = style;
+    applyStyle();
+    $('wrap').hidden = false;
+    $('title').textContent = title || 'Sub goals';
+    $('title').hidden = s.showTitle === false;
+    const next = goals.find((g) => !isDone(g));
+    $('empty').hidden = goals.length > 0;
+    $('main').hidden = !next;
+    $('alldone').hidden = !(goals.length && !next);
+    const list = $('list');
+    list.replaceChildren();
+    if (next) {
+      // The bar runs from the last goal you passed to the next one.
+      const prev = goals.filter((g) => g !== next && g.metric === next.metric && g.target < next.target && isDone(g)).reduce((m, g) => Math.max(m, g.target), 0);
+      const range = Math.max(1e-9, next.target - prev);
+      const pct = Math.max(0, Math.min(100, ((next.current - prev) / range) * 100));
+      $('pill').textContent = `${amount(next.target, next.metric)} ${unit(next.target, next.metric)}`.trim();
+      $('reward').textContent = next.title;
+      $('bar').hidden = s.showBar === false;
+      $('fill').style.width = Math.max(pct, 1.5) + '%';
+
+      const meta = $('meta');
+      meta.replaceChildren();
+      const parts = [];
+      if (s.showCount !== false) {
+        const b = el('b', '', amount(next.current, next.metric));
+        if (lastShown != null && lastShown !== b.textContent) b.classList.add('bump');
+        lastShown = b.textContent;
+        parts.push([b, el('span', 'dim', ` / ${amount(next.target, next.metric)} ${unit(next.target, next.metric)}`.trimEnd())]);
+      }
+      if (s.showToGo !== false) {
+        const left = Math.max(0, Math.round((next.target - next.current) * 100) / 100);
+        parts.push([el('span', 'dim', left ? `${amount(left, next.metric)} ${unit(left, next.metric)} to go`.replace(/\s+/g, ' ') : 'Almost there')]);
+      }
+      parts.forEach((p, i) => {
+        if (i) meta.append(el('span', 'dim sep', '·'));
+        meta.append(...p);
+      });
+      meta.hidden = !parts.length;
+
+      const showN = P.has('next') ? Math.max(0, Number(P.get('next')) || 0) : s.next ?? 3;
+      const showDone = P.has('done') ? P.get('done') !== '0' : s.showDone !== false;
+      const idx = goals.indexOf(next);
+      const upcoming = goals.slice(idx + 1).filter((g) => !isDone(g));
+      const lastDone = [...goals].reverse().find(isDone);
+      if (showDone && lastDone) list.append(row(lastDone, 'done'));
+      for (const g of upcoming.slice(0, showN)) list.append(row(g));
+      const rest = upcoming.length - Math.min(showN, upcoming.length);
+      if (rest > 0 && s.showMore !== false) {
+        const last = upcoming[upcoming.length - 1];
+        const li = el('li', 'more');
+        li.append(el('span', 'n', '+' + rest), el('span', 't', `more, up to ${amount(last.target, last.metric)}`));
+        list.append(li);
+      }
+    }
+    list.hidden = !list.children.length;
+  }
+  function row(g, cls) {
+    const li = el('li', cls);
+    li.append(el('span', 'n', (cls === 'done' ? '✓ ' : '') + amount(g.target, g.metric)), el('span', 't', g.title));
+    return li;
+  }
+
+  // Celebrate goals unlocked while the overlay is open (not ones already done when it loads).
+  const queue = [];
+  let seenDone = null, showing = false;
+  function checkUnlocks() {
+    const done = new Set(goals.filter(isDone).map((g) => g.id));
+    if (seenDone && style.celebrate !== false) for (const g of goals) if (done.has(g.id) && !seenDone.has(g.id)) queue.push(g);
+    seenDone = done;
+    pump();
+  }
+  function pump() {
+    if (showing || !queue.length) return;
+    showing = true;
+    $('unlockText').textContent = queue.shift().title;
+    $('wrap').classList.add('celebrating');
+    setTimeout(() => {
+      $('wrap').classList.remove('celebrating');
+      setTimeout(() => ((showing = false), pump()), 450);
+    }, 5000);
+  }
+
+  function apply(state) {
+    const s = state.settings;
+    if (s) {
+      if (s.currencySymbol) symbol = s.currencySymbol;
+      if (s.goalList) style = s.goalList.style || style;
+      if (!DEMO) title = (s.goalList && s.goalList.title) || '';
+    }
+    if (!DEMO) {
+      if (state.goals) goals = state.goals;
+      if (PREVIEW && !goals.length) {
+        goals = sampleGoals;
+        title = title || 'Hamathon sub goals';
+      }
+    }
+    draw();
+    if (!DEMO && goals !== sampleGoals) checkUnlocks();
+  }
+
+  if (DEMO) {
+    goals = sampleGoals;
+    title = 'Hamathon sub goals';
+    draw();
+  }
+  (function connect() {
+    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/subathon/public-ws`);
+    ws.onmessage = (ev) => {
+      let m;
+      try { m = JSON.parse(ev.data); } catch { return; }
+      if (m.t === 'init') apply(m.state || {});
+      else if (m.t === 'stats') apply({ goals: m.goals });
+    };
+    ws.onclose = () => setTimeout(connect, 2000);
+  })();
+</script>
+</body>
+</html>

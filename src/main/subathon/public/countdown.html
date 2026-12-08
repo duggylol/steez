@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Subathon countdown</title>
+<style>
+  /* OBS browser source, transparent. Days big on the left; hours, minutes and seconds on the right,
+     with the seconds cycling smoothly through the rainbow as one solid color. Designed at 1200×440
+     and scales with the source width.
+     ?label=DAYS REMAINING · ?color=ffffff (text) · ?speed=6 (seconds per color cycle) · ?rgb=0 (plain
+     seconds) · ?shadow=0 (no drop shadow) · ?demo=1 (counts down from a sample time) */
+  @font-face { font-family: 'Outfit'; src: url(/overlay/xmas/fonts/outfit.woff2) format('woff2'); font-weight: 100 900; }
+  @property --hue { syntax: '<number>'; inherits: true; initial-value: 0; }
+  :root { --u: calc(100vw / 1200); --text: #ffffff; --speed: 6s; --shadow: 0 calc(var(--u) * 3) calc(var(--u) * 14) rgba(0, 0, 0, 0.45); }
+  html, body { margin: 0; background: transparent !important; overflow: hidden; }
+  body { font-family: 'Outfit', 'Segoe UI', system-ui, sans-serif; color: var(--text); -webkit-font-smoothing: antialiased; font-weight: 800; }
+  [hidden] { display: none !important; }
+
+  body { min-height: 100vh; display: flex; align-items: center; }
+  .clock { display: flex; align-items: center; gap: calc(var(--u) * 44); padding: calc(var(--u) * 20) calc(var(--u) * 34); text-shadow: var(--shadow); }
+  .days { flex: none; font-size: calc(var(--u) * 400); line-height: 0.74; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+  .right { display: grid; justify-items: center; }
+  .label { font-size: calc(var(--u) * 64); line-height: 1; letter-spacing: 0.005em; text-transform: uppercase; white-space: nowrap; margin-bottom: calc(var(--u) * 14); }
+  .units { display: grid; grid-template-columns: repeat(3, auto); column-gap: calc(var(--u) * 40); }
+  .unit { display: grid; justify-items: center; }
+  .num { font-size: calc(var(--u) * 168); line-height: 0.9; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+  .name { margin-top: calc(var(--u) * 6); font-size: calc(var(--u) * 44); line-height: 1; text-transform: uppercase; letter-spacing: 0.01em; }
+
+  /* One solid color for all of the seconds, sliding smoothly around the color wheel. */
+  .rgb .sec .num { color: hsl(var(--hue) 100% 56%); animation: hue var(--speed) linear infinite; }
+  @keyframes hue { to { --hue: 360; } }
+
+  .paused .num, .paused .days { opacity: 0.55; }
+</style>
+</head>
+<body>
+  <div class="clock rgb" id="clock" hidden>
+    <div class="days" id="days">0</div>
+    <div class="right">
+      <div class="label" id="label">Days remaining</div>
+      <div class="units">
+        <div class="unit"><span class="num" id="h">00</span><span class="name">Hours</span></div>
+        <div class="unit"><span class="num" id="m">00</span><span class="name">Minutes</span></div>
+        <div class="unit sec"><span class="num" id="s">00</span><span class="name">Seconds</span></div>
+      </div>
+    </div>
+  </div>
+<script>
+  const P = new URLSearchParams(location.search);
+  const $ = (id) => document.getElementById(id);
+  const root = document.documentElement.style;
+  const hex = (v) => (/^#?[0-9a-f]{6}$/i.test(v || '') ? '#' + v.replace('#', '') : null);
+  if (hex(P.get('color'))) root.setProperty('--text', hex(P.get('color')));
+  if (Number(P.get('speed')) > 0) root.setProperty('--speed', Number(P.get('speed')) + 's');
+  if (P.get('shadow') === '0') root.setProperty('--shadow', 'none');
+  if (P.get('rgb') === '0') $('clock').classList.remove('rgb');
+  const LABEL = P.get('label');
+
+  let timer = null, offset = 0;
+  const remaining = () => (!timer ? 0 : timer.running ? timer.endsAt - (Date.now() + offset) : timer.remaining);
+  const pad = (n) => String(n).padStart(2, '0');
+  function draw() {
+    if (!timer) return;
+    const ended = timer.ended || (timer.running && remaining() <= 0);
+    const left = ended ? 0 : Math.max(0, Math.floor(remaining() / 1000));
+    const d = Math.floor(left / 86400);
+    $('clock').hidden = false;
+    $('days').textContent = d;
+    $('h').textContent = pad(Math.floor((left % 86400) / 3600));
+    $('m').textContent = pad(Math.floor((left % 3600) / 60));
+    $('s').textContent = pad(left % 60);
+    const paused = !timer.running && !ended;
+    $('clock').classList.toggle('paused', paused);
+    $('label').textContent = ended ? 'Subathon over' : paused ? 'Timer paused' : LABEL || (d === 1 ? 'Day remaining' : 'Days remaining');
+  }
+  setInterval(draw, 200);
+
+  if (P.get('demo') === '1') {
+    timer = { running: true, endsAt: Date.now() + ((2 * 24 + 8) * 3600 + 18 * 60 + 6) * 1000 + 900 };
+    draw();
+  } else {
+    (function connect() {
+      const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/subathon/public-ws`);
+      ws.onmessage = (ev) => {
+        let msg;
+        try { msg = JSON.parse(ev.data); } catch { return; }
+        const t = msg.t === 'init' ? msg.state && msg.state.timer : msg.t === 'timer' ? msg.timer : null;
+        if (!t) return;
+        offset = (t.serverNow || Date.now()) - Date.now();
+        timer = t;
+        draw();
+      };
+      ws.onclose = () => setTimeout(connect, 2000);
+    })();
+  }
+</script>
+</body>
+</html>
