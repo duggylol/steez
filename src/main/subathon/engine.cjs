@@ -195,6 +195,16 @@ function createSubathon(opts) {
     }, 500),
   );
 
+  /**
+   * A new subathon begins: the counts (and goal ticks) start from zero, so only support from now on
+   * counts. Runs when a fresh timer is started and when the timer is reset.
+   */
+  function newRun(from) {
+    Object.assign(D().stats, { subs: 0, bits: 0, donations: 0, timeAdded: 0, tiktokCoins: 0 });
+    for (const g of D().goals) g.done = false;
+    D().countFrom = from || 0;
+  }
+
   function timerAction(action, secs) {
     const t = D().timer;
     secs = Number(secs) || 0;
@@ -204,7 +214,10 @@ function createSubathon(opts) {
           t.endsAt = Date.now() + t.remaining;
           t.running = true;
           t.ended = false;
-          if (!t.startedAt) t.startedAt = Date.now();
+          if (!t.startedAt) {
+            t.startedAt = Date.now();
+            newRun(t.startedAt);
+          }
         }
         break;
       case 'pause':
@@ -226,12 +239,14 @@ function createSubathon(opts) {
         t.ended = false;
         t.startedAt = 0;
         t.remaining = D().settings.time.initialHours * 3600e3;
+        newRun(0);
         break;
       default:
         return null;
     }
     store.save();
     broadcast({ t: 'timer', timer: timerState() });
+    if (action === 'start' || action === 'reset') refreshAll();
     return timerState();
   }
 
@@ -564,7 +579,7 @@ function createSubathon(opts) {
   /** Started (running, or paused after starting) and not over. */
   function subathonLive() {
     const t = D().timer;
-    return !!(t.running || t.startedAt) && !t.ended;
+    return isOn() && !!(t.running || t.startedAt) && !t.ended;
   }
 
   function processEvent(ev, o) {
@@ -1467,6 +1482,14 @@ function createSubathon(opts) {
       const t = D().timer;
       if (!t.startedAt && !t.running) Object.assign(D().stats, { subs: 0, bits: 0, donations: 0, tiktokCoins: 0 });
       D().preStartCountsCleared = true;
+      store.save();
+    }
+    // One-time repair (0.1.27): Reset timer used to keep the old counts, so subs from earlier tests
+    // or runs stayed on the goals. Start clean unless a subathon is running right now.
+    if (!D().countsFix27) {
+      if (!D().timer.running) newRun(0);
+      else if (!D().countFrom) D().countFrom = D().timer.startedAt || Date.now();
+      D().countsFix27 = true;
       store.save();
     }
     applyConnections();

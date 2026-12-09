@@ -665,6 +665,7 @@ export function mountSubathonPage(root) {
 
   // ═══ GOALS ═════════════════════════════════════════════════
   const goalList = h('div', { class: 'smp-goals' });
+  const countStatus = h('div', { class: 'grow muted' });
   // Paste a whole list ("5 subs: Spin the wheel", one per line). The first line can be a heading.
   const pasteBox = h('textarea', { class: 'smp-paste', rows: 9, spellcheck: 'false',
     placeholder: 'SUB GOALS\n5 subs: Spin the punishment wheel\n10 subs: Cooking stream\n25 subs: 24 hours awake\n…' });
@@ -804,7 +805,7 @@ export function mountSubathonPage(root) {
         toggle('showToGo', '“To go” count'), toggle('showDone', 'Last unlocked goal'), toggle('showMore', '“+N more” line'), toggle('celebrate', 'Celebrate unlocks'))),
 
     h('div', { class: 'row', style: 'margin-bottom:14px' },
-      h('div', { class: 'grow muted' }, 'Shown on the TV, the viewer page and the goal overlay. Progress fills up from the subathon’s count once the timer is started.'),
+      countStatus,
       btn('Untick all goals', safe(async () => {
         if (!S.goals.some((g) => g.done)) return toast('No goals are ticked as done');
         const r = await api.post(A('/goals/undone'));
@@ -828,6 +829,20 @@ export function mountSubathonPage(root) {
     return num(g.current) + ' / ' + num(g.target);
   }
   const goalPct = (g) => (g.target > 0 ? Math.min(100, (g.current / g.target) * 100) : 0);
+  // Says plainly whether subs are counting toward the goals right now, and since when.
+  function renderCountStatus() {
+    const t = S.timer || {};
+    const st = S.stats || {};
+    let text;
+    if (!S.settings || S.settings.enabled !== true) text = 'Subathon mode is off, so nothing counts toward the goals.';
+    else if (!t.startedAt && !t.running) text = 'Not counting yet. Subs start counting toward the goals the moment you press Start on the timer.';
+    else if (t.ended) text = `The subathon is over, so counting has stopped at ${num(st.subs || 0)} subs.`;
+    else {
+      const from = S.countFrom || t.startedAt;
+      text = `Counting: ${num(st.subs || 0)} sub${st.subs === 1 ? '' : 's'} since ${from ? new Date(from).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'the timer started'}${t.running ? '' : ' (timer paused, still counting)'}.`;
+    }
+    countStatus.textContent = text;
+  }
   function renderGoals() {
     if (!S.goals.length) return put(goalList, h('div', { class: 'empty' }, 'No goals yet. Add things like “50 subs: spicy noodle challenge”.'));
     const move = (idx, dir) => safe(async () => {
@@ -1374,7 +1389,7 @@ export function mountSubathonPage(root) {
       h('div', { class: 'card smp-danger' }, h('h3', {}, 'Reset'),
         h('div', { class: 'row' },
           btn('Reset timer to starting time', safe(async () => {
-            if (!confirm('Reset the timer to ' + fmtHours(S.settings.time.initialHours) + ' and stop it?')) return;
+            if (!confirm('Reset the timer to ' + fmtHours(S.settings.time.initialHours) + ', stop it, and set the subathon counts and goals back to zero?')) return;
             await api.post(A('/timer'), { action: 'reset' });
             toast('Timer reset');
           }), 'danger'),
@@ -1498,6 +1513,7 @@ export function mountSubathonPage(root) {
     renderSafe(tkRules, renderTiktok);
     fillOverlay();
     renderSafe(goalList, renderGoals);
+    renderCountStatus();
     fillPaste();
     fillGs();
     renderPriceFire();
@@ -1526,6 +1542,7 @@ export function mountSubathonPage(root) {
         if (S) {
           S.timer = m.timer;
           renderTimer();
+          renderCountStatus();
         }
         break;
       case 'ended':
@@ -1537,6 +1554,7 @@ export function mountSubathonPage(root) {
           S.goals = m.goals;
           renderStats();
           renderGoalBars();
+          renderCountStatus();
         }
         break;
       case 'feed':

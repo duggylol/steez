@@ -494,6 +494,30 @@ test('support only counts toward goals once the timer has been started, and not 
   reset();
 });
 
+test('a new subathon starts its counts from zero: reset and a fresh start clear old subs and ticks', () => {
+  reset();
+  sub.db.stats.subs = 40; // counted during an earlier run or test
+  sub.db.goals = [{ id: 'g1', title: 'x', metric: 'subs', target: 5, done: true, progress: 0 }];
+  sub.timerAction('reset');
+  assert.equal(sub.db.stats.subs, 0, 'reset clears the old count');
+  assert.equal(sub.db.goals[0].done, false);
+  sub.db.stats.subs = 7; // e.g. typed in by hand before starting
+  sub.timerAction('start');
+  assert.equal(sub.db.stats.subs, 0, 'a fresh start counts from zero');
+  assert.ok(sub.db.countFrom > 0);
+  sub.processEvent({ type: 'sub', user: 'a', tier: 'tier1' });
+  sub.timerAction('pause');
+  sub.timerAction('start');
+  assert.equal(sub.db.stats.subs, 1, 'pausing and starting again keeps the count');
+  sub.db.settings.enabled = false;
+  sub.processEvent({ type: 'sub', user: 'b', tier: 'tier1' });
+  assert.equal(sub.db.stats.subs, 1, 'nothing counts while subathon mode is off');
+  sub.db.settings.enabled = true;
+  sub.timerAction('reset');
+  sub.db.goals = [];
+  reset();
+});
+
 test('the goal overlay look can be changed bit by bit and reset', async () => {
   let r = await (await appReq('PUT', '/api/goal-style', { style: { align: 'right', accent: '#FF0000', size: 999, look: 'nope', showBar: false } })).json();
   assert.equal(r.style.align, 'right');
