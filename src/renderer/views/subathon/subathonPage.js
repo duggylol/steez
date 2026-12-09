@@ -765,12 +765,12 @@ export function mountSubathonPage(root) {
     h('div', { class: 'smp-goal-top' },
       h('div', { class: 'card smp-paste-card' },
         h('h3', {}, 'Paste your goal list'),
-        hint('Each line becomes a sub goal that fills up from the subathon’s sub count.'),
+        hint('Each line becomes a sub goal that fills up from the subathon’s sub count. Subs only start counting when you press Start on the subathon timer.'),
         pasteBox,
         h('div', { class: 'row', style: 'margin-top:10px' }, pasteInfo,
           btn('Use this list', safe(async () => {
             if (!pasteBox.value.trim()) throw localErr('Paste your goals first.');
-            if (S.goals.length && !confirm(`This replaces your ${S.goals.length} current goal${S.goals.length === 1 ? '' : 's'} with the pasted list. Goals already marked done stay done.`)) return;
+            if (S.goals.length && !confirm(`This replaces your ${S.goals.length} current goal${S.goals.length === 1 ? '' : 's'} with the pasted list.`)) return;
             const r = await api.put(A('/goal-list'), { text: pasteBox.value });
             toast(`Loaded ${r.count} goals`);
           }), 'primary'))),
@@ -804,7 +804,12 @@ export function mountSubathonPage(root) {
         toggle('showToGo', '“To go” count'), toggle('showDone', 'Last unlocked goal'), toggle('showMore', '“+N more” line'), toggle('celebrate', 'Celebrate unlocks'))),
 
     h('div', { class: 'row', style: 'margin-bottom:14px' },
-      h('div', { class: 'grow muted' }, 'Shown on the TV and the viewer page. Progress updates automatically.'),
+      h('div', { class: 'grow muted' }, 'Shown on the TV, the viewer page and the goal overlay. Progress fills up from the subathon’s count once the timer is started.'),
+      btn('Untick all goals', safe(async () => {
+        if (!S.goals.some((g) => g.done)) return toast('No goals are ticked as done');
+        const r = await api.post(A('/goals/undone'));
+        toast(`Unticked ${r.cleared} goal${r.cleared === 1 ? '' : 's'}`);
+      })),
       btn('+ Add goal', safe(async () => {
         await api.post(A('/goals'), { title: 'New goal', metric: 'subs', target: 25 });
         setTimeout(() => {
@@ -1374,7 +1379,7 @@ export function mountSubathonPage(root) {
             toast('Timer reset');
           }), 'danger'),
           btn('Reset stats & activity', safe(async () => {
-            if (!confirm('Reset subs, bits, donations and time-added counters to zero and clear the activity list?')) return;
+            if (!confirm('Reset subs, bits, donations and time-added counters to zero, clear the activity list and untick every goal?')) return;
             await api.post(A('/stats/reset'));
             toast('Stats reset');
           }), 'danger')),

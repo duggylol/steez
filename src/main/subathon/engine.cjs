@@ -561,40 +561,49 @@ function createSubathon(opts) {
     }
   }
 
+  /** Started (running, or paused after starting) and not over. */
+  function subathonLive() {
+    const t = D().timer;
+    return !!(t.running || t.startedAt) && !t.ended;
+  }
+
   function processEvent(ev, o) {
     o = o || {};
     const db = D();
     const s = db.settings,
       st = db.stats;
     const real = !o.dry;
+    // Subs, bits, donations and coins only count toward the subathon (and its goals) once the
+    // timer has been started, and stop counting when it ends. They still alert and play media.
+    const counts = real && subathonLive();
     let secs = 0,
       currency = null,
       added = 0;
     if (ev.type === 'sub' || ev.type === 'resub' || ev.type === 'gift') {
       currency = 'subs';
       secs = Number(s.time[ev.tier] != null ? s.time[ev.tier] : s.time.tier1) || 0;
-      if (real) st.subs += 1;
+      if (counts) st.subs += 1;
     } else if (ev.type === 'giftbomb') {
       currency = 'subs';
       // From Twitch, time and sub count arrive with each individual gifted sub that follows,
       // so the bomb itself is only the alert. Test bombs have no follow-ups, so count them here.
       if (o.test) {
-        if (real) st.subs += ev.amount;
+        if (counts) st.subs += ev.amount;
         secs = (Number(s.time[ev.tier]) || s.time.tier1) * ev.amount;
       }
     } else if (ev.type === 'bits') {
       currency = 'bits';
       secs = (s.time.per100Bits * ev.amount) / 100;
-      if (real) st.bits += ev.amount;
+      if (counts) st.bits += ev.amount;
     } else if (ev.type === 'donation') {
       currency = 'donation';
       secs = s.time.perDollar * ev.amount;
-      if (real) st.donations = Math.round((st.donations + ev.amount) * 100) / 100;
+      if (counts) st.donations = Math.round((st.donations + ev.amount) * 100) / 100;
     } else if (ev.type === 'tiktok') {
       currency = 'tiktok';
       const coins = Math.max(0, Number(ev.coins) || 0);
       secs = ((Number(s.time.per100Coins) || 0) * coins) / 100 + (Number(ev.extraSeconds) || 0);
-      if (real) st.tiktokCoins = (st.tiktokCoins || 0) + coins;
+      if (counts) st.tiktokCoins = (st.tiktokCoins || 0) + coins;
     } else return null;
 
     // Events only add time when the streamer has turned that on (they still count, alert and play media).
@@ -943,21 +952,24 @@ function createSubathon(opts) {
       res.json({ ok: true, goal: g });
     });
     // Steez: paste a whole list ("5 subs: Spin the wheel", one per line) to replace the goals.
-    // Goals that were already marked done stay done when the same goal is pasted again.
+    // The pasted goals start fresh: none are marked done (they fill up from the subathon's count).
     r.put('/api/goal-list', requireAdmin, (req, res) => {
       const text = str((req.body || {}).text, '', 20000);
       const { title, goals } = parseGoalList(text);
       if (!goals.length) return res.status(400).json({ error: 'No goals found. Put one per line, like “5 subs: Spin the punishment wheel”.' });
-      const key = (g) => g.metric + '|' + g.target + '|' + String(g.title).toLowerCase();
-      const old = new Map(D().goals.map((g) => [key(g), g]));
-      D().goals = goals.map((g) => {
-        const prev = old.get(key(g));
-        return { id: prev ? prev.id : crypto.randomUUID(), title: g.title, description: '', metric: g.metric, target: g.target, progress: 0, done: !!(prev && prev.done) };
-      });
+      D().goals = goals.map((g) => ({ id: crypto.randomUUID(), title: g.title, description: '', metric: g.metric, target: g.target, progress: 0, done: false }));
       D().settings.goalList = { ...D().settings.goalList, title, text };
       store.save();
       refreshAll();
       res.json({ ok: true, title, count: goals.length });
+    });
+    // Steez: untick "Mark done" on every goal (goals reached by the count stay reached).
+    r.post('/api/goals/undone', requireAdmin, (req, res) => {
+      let n = 0;
+      for (const g of D().goals) if (g.done) (g.done = false), n++;
+      store.save();
+      refreshAll();
+      res.json({ ok: true, cleared: n });
     });
     // Steez: the look of the "Sub goal list" overlay (any subset of fields; reset = back to defaults).
     r.put('/api/goal-style', requireAdmin, (req, res) => {
@@ -1023,6 +1035,7 @@ function createSubathon(opts) {
     r.post('/api/stats/reset', requireAdmin, (req, res) => {
       D().stats = { subs: 0, bits: 0, donations: 0, timeAdded: 0, tiktokCoins: 0 };
       D().feed = [];
+      for (const g of D().goals) g.done = false; // a fresh start for the goals too
       store.save();
       refreshAll();
       res.json({ ok: true });
@@ -1448,6 +1461,14 @@ function createSubathon(opts) {
 
   // ---------------------------------------------------------------- lifecycle
   async function start() {
+    // One-time repair (0.1.26): before this, support counted even when the subathon hadn't been
+    // started, so goals showed as reached from normal subs. Clear those counts if it never started.
+    if (!D().preStartCountsCleared) {
+      const t = D().timer;
+      if (!t.startedAt && !t.running) Object.assign(D().stats, { subs: 0, bits: 0, donations: 0, tiktokCoins: 0 });
+      D().preStartCountsCleared = true;
+      store.save();
+    }
     applyConnections();
     introduceHosted();
     if (D().lan.enabled && isOn()) await startLan();

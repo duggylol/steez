@@ -79,7 +79,8 @@ after(async () => {
 });
 
 const reset = () => {
-  Object.assign(sub.db.timer, { running: false, endsAt: 0, remaining: 3600e3, ended: false, startedAt: 0 });
+  // a subathon that has been started (paused), so support counts
+  Object.assign(sub.db.timer, { running: false, endsAt: 0, remaining: 3600e3, ended: false, startedAt: 1 });
   sub.db.stats = { subs: 0, bits: 0, donations: 0, timeAdded: 0 };
   sub.db.feed = [];
   Object.assign(sub.db.settings.time, { prime: 300, tier1: 300, tier2: 600, tier3: 1500, per100Bits: 120, perDollar: 60, multiplier: 1, capHours: 0, initialHours: 4 });
@@ -451,12 +452,15 @@ test('a pasted goal list replaces the goals, keeps done ones done, and reaches o
   await appReq('PUT', '/api/goal-list', { text: 'HAMATHON SUB GOALS\n5 subs: Spin the wheel\n10 Subs: Cooking stream' });
   assert.deepEqual(sub.db.goals.map((g) => [g.target, g.metric, g.title]), [[5, 'subs', 'Spin the wheel'], [10, 'subs', 'Cooking stream']]);
   sub.db.goals[0].done = true;
-  const keptId = sub.db.goals[0].id;
   const r = await (await appReq('PUT', '/api/goal-list', { text: 'HAMATHON SUB GOALS\n5 subs: Spin the wheel\n25 subs: 24 hours awake' })).json();
   assert.equal(r.count, 2);
-  assert.equal(sub.db.goals[0].id, keptId);
-  assert.equal(sub.db.goals[0].done, true);
-  assert.equal(sub.db.goals[1].done, false);
+  assert.equal(sub.db.goals[0].done, false, 'pasting starts the goals fresh');
+  sub.db.goals[1].done = true;
+  assert.equal((await (await appReq('POST', '/api/goals/undone')).json()).cleared, 1);
+  assert.ok(sub.db.goals.every((g) => !g.done));
+  sub.db.goals[0].done = true;
+  await appReq('POST', '/api/stats/reset');
+  assert.equal(sub.db.goals[0].done, false, 'resetting stats unticks goals too');
   assert.equal(sub.db.settings.goalList.text.split('\n').length, 3);
 
   const ws = new WebSocket(APP.replace('http', 'ws').replace('/subathon', '') + '/subathon/public-ws');
@@ -467,6 +471,27 @@ test('a pasted goal list replaces the goals, keeps done ones done, and reaches o
   assert.equal(init.state.settings.goalList.text, undefined, 'overlays only get the heading');
   assert.equal(init.state.settings.goalList.style.look, 'clean');
   sub.db.goals = [];
+});
+
+test('support only counts toward goals once the timer has been started, and not after it ends', () => {
+  reset();
+  sub.db.timer.startedAt = 0;
+  const feedBefore = sub.db.feed.length;
+  sub.processEvent({ type: 'sub', user: 'early', tier: 'tier1' });
+  sub.processEvent({ type: 'bits', user: 'early', amount: 500 });
+  assert.equal(sub.db.stats.subs, 0, 'normal subs before the subathon starts do not count');
+  assert.equal(sub.db.stats.bits, 0);
+  assert.equal(sub.db.feed.length, feedBefore + 2, 'but they still show as alerts');
+  sub.timerAction('start');
+  sub.processEvent({ type: 'sub', user: 'a', tier: 'tier1' });
+  sub.timerAction('pause');
+  sub.processEvent({ type: 'sub', user: 'b', tier: 'tier1' });
+  assert.equal(sub.db.stats.subs, 2, 'counts while running and while paused');
+  sub.db.timer.ended = true;
+  sub.processEvent({ type: 'sub', user: 'late', tier: 'tier1' });
+  assert.equal(sub.db.stats.subs, 2, 'stops when it is over');
+  sub.timerAction('reset');
+  reset();
 });
 
 test('the goal overlay look can be changed bit by bit and reset', async () => {
