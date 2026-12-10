@@ -49,7 +49,9 @@ export function runBootUpdate({ say, enabled = true }) {
     after(CEILING_MS, () => finish('ceiling reached'));
 
     autoUpdater.autoDownload = false;
-    autoUpdater.autoInstallOnAppQuit = true;
+    // Never install on quit: that install is silent and does not reopen Steez, so opening Steez during it
+    // fails with Windows' "Unspecified error" (Steez.exe is mid-replace). Updates install at start-up instead.
+    autoUpdater.autoInstallOnAppQuit = false;
     autoUpdater.disableWebInstaller = true;
     autoUpdater.logger = { info: updateLog, warn: updateLog, error: updateLog, debug: () => {} };
 
@@ -86,7 +88,8 @@ export function runBootUpdate({ say, enabled = true }) {
       say('Installing', 100);
       setTimeout(() => {
         try {
-          autoUpdater.quitAndInstall(true, true); // silent install, relaunch afterwards
+          // Visible install (Windows' small "Installing Steez" window), then Steez reopens itself.
+          autoUpdater.quitAndInstall(false, true);
           setTimeout(() => finish('install did not take effect'), 12000);
         } catch (e) {
           finish('install threw: ' + e?.message);
@@ -117,7 +120,7 @@ export function createBackgroundUpdater({ onState }) {
   if (supported()) {
     autoUpdater.removeAllListeners();
     autoUpdater.autoDownload = true;
-    autoUpdater.autoInstallOnAppQuit = true;
+    autoUpdater.autoInstallOnAppQuit = false; // see runBootUpdate
     autoUpdater.on('checking-for-update', () => set({ status: 'checking', error: null }));
     autoUpdater.on('update-available', (i) => set({ status: 'downloading', newVersion: i.version, percent: 0 }));
     autoUpdater.on('update-not-available', () => set({ status: 'current' }));
