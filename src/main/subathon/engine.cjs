@@ -1372,9 +1372,16 @@ function createSubathon(opts) {
     } catch (e) {
       Object.assign(hostedState, { status: 'error', at: Date.now(), error: e.message || String(e) });
       log.warn?.('Viewer link: ' + hostedState.error);
+      // Try again soon (the internet or the link site blipped), as long as the address hasn't changed.
+      clearTimeout(publishRetry);
+      publishRetry = setTimeout(() => {
+        if (hostedUrl === (url || '') && (!url || isOn())) publishHosted(url);
+      }, 30000);
+      publishRetry.unref?.();
     }
     pushHosted();
   }
+  let publishRetry = null;
   function onTunnelForHosted(t) {
     const url = t.state === 'up' ? t.url : '';
     if (url === hostedUrl) return;

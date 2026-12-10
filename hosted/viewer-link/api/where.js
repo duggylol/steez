@@ -41,9 +41,10 @@ export default async function handler(req, res) {
         res.setHeader('Cache-Control', 'no-store');
         return res.status(400).json({ error: 'Unknown link' });
       }
-      const d = await read(id, false);
-      // Short edge cache: lots of viewers polling one link cost one function call every few seconds.
-      res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=10, stale-while-revalidate=30');
+      // Always read the newest record (the storage CDN keeps old copies for a minute), and cache the
+      // answer at the edge for only a few seconds: a new tunnel address reaches viewers almost at once.
+      const d = await read(id, true);
+      res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=5, stale-while-revalidate=5');
       if (!d) return res.status(200).json({ online: false, url: '', title: '', channel: '', known: false });
       return res.status(200).json({ online: !!d.url, url: d.url || '', title: d.title || '', channel: d.channel || '', known: true });
     }

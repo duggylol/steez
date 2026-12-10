@@ -64,23 +64,35 @@
         .catch(function () { clearTimeout(t); return false; });
     }
     function next(ms) { clearTimeout(timer); timer = setTimeout(check, ms); }
+    var misses = 0;
+    // While live, keep asking the streamer's tunnel itself: if it stops answering (or Steez moved to
+    // a new tunnel), switch to the waiting screen and pick the new address up within seconds.
     function check() {
-      fetch('/api/where?id=' + encodeURIComponent(id))
+      fetch('/api/where?id=' + encodeURIComponent(id), { cache: 'no-store' })
         .then(function (r) { return r.json(); })
         .then(function (d) {
           document.title = d.channel ? d.channel + ' — subathon' : 'Subathon';
-          if (!d.online || !d.url) { offline(d); return next(20000); }
-          if (d.url === current) return next(60000);
+          if (!d.online || !d.url) { misses = 0; offline(d); return next(10000); }
+          if (d.url === current) {
+            return reachable(current).then(function (ok) {
+              if (ok) { misses = 0; return next(20000); }
+              if (++misses >= 2) offline(d);
+              next(8000);
+            });
+          }
           return reachable(d.url).then(function (ok) {
-            if (!ok) { offline(d); return next(20000); }
+            if (!ok) { offline(d); return next(8000); }
+            misses = 0;
             current = d.url;
             view.src = d.url + '/';
             document.body.classList.add('live');
-            next(60000);
+            next(20000);
           });
         })
-        .catch(function () { if (!current) offline({}); next(30000); });
+        .catch(function () { if (!current) offline({}); next(15000); });
     }
+    // Coming back to the tab (phone unlocked, tab switched): check straight away.
+    document.addEventListener('visibilitychange', function () { if (!document.hidden && /^[a-z0-9]{6,12}$/.test(id)) next(0); });
     if (!/^[a-z0-9]{6,12}$/.test(id)) {
       show('This is a Steez subathon link', 'Ask the streamer for their full link. It ends with their own code, like /k7q2mx9.', 'No link code', false);
     } else check();
