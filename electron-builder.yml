@@ -38,11 +38,13 @@ win:
     - target: nsis
       arch: [x64]
 
-# Discord-style install: one click, per-user, no admin prompt, launches when done.
-# Updates install silently from the start-up screen.
+# A short setup: pick the folder (any drive), install for this Windows user only (no admin
+# prompt, see build/installer.nsh), launch when done. Updates skip the folder page and go to the
+# folder chosen at install time.
 nsis:
-  oneClick: true
+  oneClick: false
   perMachine: false
+  allowToChangeInstallationDirectory: true
   createDesktopShortcut: always
   createStartMenuShortcut: true
   shortcutName: Steez
