@@ -28,6 +28,7 @@ export const NAV = [
       { id: 'subathon', label: 'Subathon', icon: 'hourglass' },
       { id: 'shop', label: 'Shop & Effects', icon: 'bag' },
       { id: 'hype', label: 'Hype & Clips', icon: 'fire' },
+      { id: 'wheel', label: 'Spin Wheel', icon: 'wheel' },
       { id: 'chests', label: 'Fortnite Chests', icon: 'chest' },
     ],
   },
@@ -78,7 +79,7 @@ export const NAV = [
   },
 ];
 const ALL = NAV.flatMap((g) => g.items);
-const BOT_PAGES = new Set(['commands', 'timers', 'moderation', 'loyalty', 'games', 'giveaways', 'polls', 'quotes', 'achievements', 'ai', 'modpanel', 'casino', 'alerts', 'shop', 'hype', 'analytics', 'logs']);
+const BOT_PAGES = new Set(['commands', 'timers', 'moderation', 'loyalty', 'games', 'giveaways', 'polls', 'quotes', 'achievements', 'ai', 'modpanel', 'casino', 'alerts', 'shop', 'hype', 'wheel', 'analytics', 'logs']);
 
 function TitleBar({ twitch, update, onSearch }) {
   const [max, setMax] = useState(false);

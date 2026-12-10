@@ -23,9 +23,10 @@ import * as achievements from './modules/achievements.js';
 import * as stats from './modules/stats.js';
 import * as casino from './modules/casino.js';
 import * as subs from './modules/subs.js';
+import * as wheel from './modules/wheel.js';
 import { createChatFeed } from './chatFeed.js';
 
-export const MODULES = { stream, commands, timers, moderation, loyalty, games, boss, minigames, giveaways, quotes, polls, events, shop, hype, ai, achievements, stats, casino, subs };
+export const MODULES = { stream, commands, timers, moderation, loyalty, games, boss, minigames, giveaways, quotes, polls, events, shop, hype, ai, achievements, stats, casino, subs, wheel };
 
 let started = false;
 export async function startBot({ openUrl } = {}) {

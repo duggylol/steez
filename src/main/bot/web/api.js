@@ -153,6 +153,8 @@ export function createBotRouter({ key, openUrl }) {
   r.get('/overlay/jackpot', (req, res) => res.sendFile(path.join(PUBLIC, 'jackpot.html')));
   r.get('/overlay/jackpot/state', (req, res) => res.json(bot.jackpotState?.() || null));
   r.get('/overlay/plinko', (req, res) => res.sendFile(path.join(PUBLIC, 'plinko.html')));
+  r.get('/overlay/wheel', (req, res) => res.sendFile(path.join(PUBLIC, 'wheel.html')));
+  r.get('/overlay/wheel/state', (req, res) => res.json(bot.wheelState?.() || { items: [] }));
   // The festive overlays (webcam frames, counters, scenes) and the live numbers they show.
   r.use('/overlay/xmas', express.static(path.join(PUBLIC, 'xmas'), { maxAge: 0 }));
   r.get('/overlay/subs/state', (req, res) => res.json(bot.subsState?.() || { total: null, today: 0 }));

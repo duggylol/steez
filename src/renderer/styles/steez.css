@@ -291,3 +291,16 @@ td select { min-width: 118px; }
 .qu-grid > * > :last-child, .qu-gifts-grid > * > :last-child { flex: 1; margin-bottom: 0; }
 .qu-grid > * > .qu-zone:last-child { display: flex; flex-direction: column; }
 .qu-grid > * > .qu-zone:last-child > .panel { flex: 1; margin-bottom: 0; }
+
+/* Spin Wheel page */
+.wheel-items { display: grid; gap: 8px; }
+.wheel-item { display: grid; grid-template-columns: 40px minmax(0, 1fr) 120px 34px; gap: 8px; align-items: center; }
+.wheel-item input[type=color] { width: 40px; height: 34px; padding: 2px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg-sunk); cursor: pointer; }
+.wheel-item select { min-width: 0; }
+.wheel-stage { position: relative; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; border: 1px solid var(--line);
+  background: radial-gradient(120% 90% at 85% 110%, #2b2350 0%, transparent 55%), radial-gradient(80% 70% at 10% 0%, #16324a 0%, transparent 60%), linear-gradient(180deg, #121426, #0b0c16); }
+.wheel-stage iframe { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; border: 0; background: transparent; transform-origin: 0 0; pointer-events: none; color-scheme: normal; }
+.wheel-stage-note { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: var(--text-3); font-size: 12.5px; }
+.wheel-history { display: grid; gap: 10px; }
+.wheel-hist-row { padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.wheel-hist-row:last-child { border-bottom: 0; padding-bottom: 0; }

@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Gift spin wheel</title>
+<style>
+  /* OBS browser source, full screen (1920×1080), transparent. Half a flat 2D wheel slides in from
+     the right edge when someone gifts enough subs at once, spins once per spin earned, then hides.
+     ?demo=1 spins sample results on a loop (silent unless &sound=1). */
+  @font-face { font-family: 'Outfit'; src: url(/overlay/xmas/fonts/outfit.woff2) format('woff2'); font-weight: 100 900; }
+  html, body { margin: 0; height: 100%; background: transparent !important; overflow: hidden; }
+  body { font-family: 'Outfit', 'Segoe UI', system-ui, sans-serif; color: #fff; -webkit-font-smoothing: antialiased; }
+  .stage { position: fixed; inset: 0; transform: translateX(var(--hide, 120vw)); transition: transform 0.7s cubic-bezier(0.2, 0.9, 0.25, 1); pointer-events: none; }
+  .stage.in { transform: none; }
+  .stage.out { transition: transform 0.6s cubic-bezier(0.5, 0, 0.75, 0.2); }
+  canvas { position: absolute; top: 50%; filter: drop-shadow(0 0 calc(var(--r) * 0.04) rgba(0, 0, 0, 0.35)); }
+  .pointer { position: absolute; top: 50%; width: calc(var(--r) * 0.16); height: calc(var(--r) * 0.13); transform-origin: 85% 50%; transform: translateY(-50%); transition: transform 0.08s ease-out; filter: drop-shadow(0 calc(var(--r) * 0.01) calc(var(--r) * 0.02) rgba(0, 0, 0, 0.4)); }
+  .pointer.kick { transform: translateY(-50%) rotate(-16deg); transition-duration: 0.03s; }
+  .pointer svg { width: 100%; height: 100%; display: block; }
+
+  .card { position: absolute; top: 50%; transform: translateY(-50%); width: calc(var(--r) * 0.95); padding: calc(var(--r) * 0.045) calc(var(--r) * 0.055); border-radius: calc(var(--r) * 0.05);
+    background: rgba(18, 18, 26, 0.92); box-shadow: 0 calc(var(--r) * 0.02) calc(var(--r) * 0.06) rgba(0, 0, 0, 0.35); }
+  .who { font-weight: 700; font-size: calc(var(--r) * 0.05); color: rgba(255, 255, 255, 0.85); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .who b { color: #fff; font-weight: 800; }
+  .count { margin-top: calc(var(--r) * 0.012); font-weight: 800; font-size: calc(var(--r) * 0.034); letter-spacing: 0.14em; text-transform: uppercase; color: rgba(255, 255, 255, 0.5); }
+  .result { margin-top: calc(var(--r) * 0.03); display: flex; align-items: center; gap: calc(var(--r) * 0.03); min-height: calc(var(--r) * 0.11); }
+  .chip { flex: none; width: calc(var(--r) * 0.05); height: calc(var(--r) * 0.05); border-radius: 50%; background: #fff; transition: background 0.2s; }
+  .text { font-weight: 800; font-size: calc(var(--r) * 0.075); line-height: 1.1; overflow-wrap: anywhere; }
+  .spinning .text { color: rgba(255, 255, 255, 0.4); }
+  .landed .text { animation: pop 0.45s cubic-bezier(0.2, 1.4, 0.4, 1); }
+  @keyframes pop { 0% { transform: scale(0.6); opacity: 0; } 100% { transform: none; opacity: 1; } }
+</style>
+</head>
+<body>
+  <div class="stage" id="stage">
+    <div class="card" id="card">
+      <div class="who" id="who"></div>
+      <div class="count" id="count"></div>
+      <div class="result" id="result"><span class="chip" id="chip"></span><span class="text" id="text"></span></div>
+    </div>
+    <div class="pointer" id="pointer"><svg viewBox="0 0 64 52"><path d="M4 6 Q2 2 7 3 L58 22 Q63 26 58 30 L7 49 Q2 50 4 46 Z" fill="#ffffff" stroke="#16161e" stroke-width="4" stroke-linejoin="round"/></svg></div>
+    <canvas id="wheel"></canvas>
+  </div>
+<script>
+  const P = new URLSearchParams(location.search);
+  const DEMO = P.get('demo') === '1';
+  const $ = (id) => document.getElementById(id);
+  const TAU = Math.PI * 2;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const SAMPLE = ['10 push-ups', 'Talk in an accent', 'Chat picks my next game', 'Spin again', 'Sing a song', 'No swearing for 15 min', 'Hot sauce shot', 'Wear a silly hat'];
+  const COLORS = ['#ff5a5f', '#ffb400', '#2ec4b6', '#5b8cff', '#a970ff', '#ff7ab6', '#7bd88f', '#ff8c42'];
+
+  let items = SAMPLE.map((text, i) => ({ id: 's' + i, text, color: COLORS[i % COLORS.length] }));
+  let angle = 0; // wheel rotation (radians, clockwise)
+  let R = 0;
+  const canvas = $('wheel');
+  const ctx = canvas.getContext('2d');
+
+  // ─── layout: the wheel's center sits on the right edge, so only its left half shows ───
+  function layout() {
+    R = Math.round(window.innerHeight * 0.4);
+    const dpr = window.devicePixelRatio || 1;
+    document.documentElement.style.setProperty('--r', R + 'px');
+    canvas.width = canvas.height = Math.round(R * 2 * dpr);
+    canvas.style.width = canvas.style.height = R * 2 + 'px';
+    canvas.style.left = window.innerWidth - R + 'px';
+    canvas.style.marginTop = -R + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const pw = R * 0.16;
+    $('pointer').style.left = window.innerWidth - R - pw * 0.78 + 'px';
+    $('card').style.right = R + pw * 1.05 + 'px';
+    $('stage').style.setProperty('--hide', R + R * 1.25 + 60 + 'px');
+    draw();
+  }
+
+  const luminance = (hex) => {
+    const n = parseInt(hex.slice(1), 16);
+    const c = [n >> 16, (n >> 8) & 255, n & 255].map((v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  };
+  let highlight = -1;
+
+  function draw() {
+    if (!R) return;
+    const n = items.length;
+    const a = TAU / n;
+    ctx.clearRect(0, 0, R * 2, R * 2);
+    ctx.save();
+    ctx.translate(R, R);
+    ctx.rotate(angle);
+    const rim = R * 0.055;
+    const r = R - rim;
+    for (let k = 0; k < n; k++) {
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, r, k * a, (k + 1) * a);
+      ctx.closePath();
+      ctx.fillStyle = items[k].color;
+      ctx.fill();
+      if (k === highlight) {
+        ctx.fillStyle = 'rgba(255,255,255,0.28)';
+        ctx.fill();
+      }
+    }
+    // white lines between slices
+    ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+    ctx.lineWidth = Math.max(2, R * 0.008);
+    for (let k = 0; k < n; k++) {
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(k * a) * r, Math.sin(k * a) * r);
+      ctx.stroke();
+    }
+    // text: reads from the rim toward the middle, upright on the left (visible) side
+    const maxW = r * 0.66;
+    for (let k = 0; k < n; k++) {
+      const mid = (k + 0.5) * a;
+      ctx.save();
+      ctx.rotate(mid + Math.PI);
+      const chord = 2 * r * 0.62 * Math.sin(Math.min(a, Math.PI) / 2);
+      let size = Math.max(12, Math.min(R * 0.068, chord * 0.5));
+      ctx.font = `800 ${size}px Outfit, 'Segoe UI', sans-serif`;
+      let t = items[k].text;
+      while (ctx.measureText(t).width > maxW && size > 13) {
+        size -= 1;
+        ctx.font = `800 ${size}px Outfit, 'Segoe UI', sans-serif`;
+      }
+      if (ctx.measureText(t).width > maxW) {
+        while (t.length > 1 && ctx.measureText(t + '…').width > maxW) t = t.slice(0, -1);
+        t = t.trimEnd() + '…';
+      }
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = luminance(items[k].color) > 0.45 ? '#16161e' : '#ffffff';
+      ctx.fillText(t, -r + R * 0.07, 0);
+      ctx.restore();
+    }
+    // rim with a peg at every slice line
+    ctx.beginPath();
+    ctx.arc(0, 0, R - rim / 2, 0, TAU);
+    ctx.strokeStyle = '#16161e';
+    ctx.lineWidth = rim;
+    ctx.stroke();
+    for (let k = 0; k < n; k++) {
+      ctx.beginPath();
+      ctx.arc(Math.cos(k * a) * (R - rim / 2), Math.sin(k * a) * (R - rim / 2), rim * 0.26, 0, TAU);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+    }
+    ctx.restore();
+    // hub
+    ctx.beginPath();
+    ctx.arc(R, R, R * 0.12, 0, TAU);
+    ctx.fillStyle = '#16161e';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(R, R, R * 0.07, 0, TAU);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+  }
+
+  // ─── sounds (made in the browser: no files) ───
+  let ac = null, master = null, soundOn = !DEMO || P.get('sound') === '1', volume = 0.7;
+  function audio() {
+    if (!soundOn) return null;
+    try {
+      if (!ac) {
+        ac = new AudioContext();
+        master = ac.createGain();
+        master.connect(ac.destination);
+      }
+      if (ac.state === 'suspended') ac.resume();
+      master.gain.value = volume * 0.8;
+      return ac;
+    } catch {
+      return null;
+    }
+  }
+  function tone(freq, start, dur, type = 'triangle', gain = 0.3, endFreq) {
+    const a = audio();
+    if (!a) return;
+    const t0 = a.currentTime + start;
+    const o = a.createOscillator();
+    const g = a.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t0);
+    if (endFreq) o.frequency.exponentialRampToValueAtTime(endFreq, t0 + dur);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(gain, t0 + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g).connect(master);
+    o.start(t0);
+    o.stop(t0 + dur + 0.02);
+  }
+  const tick = () => tone(1800, 0, 0.045, 'square', 0.12, 600);
+  function whoosh() {
+    const a = audio();
+    if (!a) return;
+    const len = Math.floor(a.sampleRate * 0.5);
+    const buf = a.createBuffer(1, len, a.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let k = 0; k < len; k++) d[k] = (Math.random() * 2 - 1) * (1 - k / len);
+    const src = a.createBufferSource();
+    src.buffer = buf;
+    const f = a.createBiquadFilter();
+    f.type = 'bandpass';
+    f.Q.value = 0.8;
+    f.frequency.setValueAtTime(300, a.currentTime);
+    f.frequency.exponentialRampToValueAtTime(2400, a.currentTime + 0.45);
+    const g = a.createGain();
+    g.gain.value = 0.35;
+    src.connect(f).connect(g).connect(master);
+    src.start();
+  }
+  function win() {
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, k) => tone(f, k * 0.09, 0.32, 'triangle', 0.28));
+    tone(1568, 0.36, 0.5, 'sine', 0.16);
+    tone(2093, 0.42, 0.55, 'sine', 0.1);
+  }
+
+  // ─── spinning ───
+  function underPointer() {
+    const a = TAU / items.length;
+    const local = (((Math.PI - angle) % TAU) + TAU) % TAU;
+    return Math.floor(local / a) % items.length;
+  }
+  function spinTo(k, secs) {
+    return new Promise((done) => {
+      const a = TAU / items.length;
+      const phi = k * a + a * (0.18 + 0.64 * Math.random()); // somewhere inside slice k, not on a line
+      const start = angle;
+      const delta = ((((Math.PI - phi - start) % TAU) + TAU) % TAU);
+      const turns = Math.max(2, Math.round(secs * 0.9));
+      const end = start + turns * TAU + delta;
+      const t0 = performance.now();
+      const ms = secs * 1000;
+      let last = underPointer(), lastTick = 0;
+      function frame(now) {
+        const t = Math.min(1, (now - t0) / ms);
+        const e = 1 - Math.pow(1 - t, 4);
+        angle = start + (end - start) * e;
+        draw();
+        const cur = underPointer();
+        if (cur !== last) {
+          last = cur;
+          if (now - lastTick > 40) {
+            lastTick = now;
+            tick();
+            const p = $('pointer');
+            p.classList.add('kick');
+            setTimeout(() => p.classList.remove('kick'), 45);
+          }
+        }
+        if (t < 1) requestAnimationFrame(frame);
+        else done();
+      }
+      requestAnimationFrame(frame);
+    });
+  }
+
+  const queue = [];
+  let running = false;
+  function setItems(list) {
+    if (Array.isArray(list) && list.length >= 2) items = list;
+    highlight = -1;
+    draw();
+  }
+  async function run() {
+    running = true;
+    const stage = $('stage');
+    stage.classList.remove('out');
+    $('who').textContent = '';
+    $('count').textContent = '';
+    $('text').textContent = '';
+    setItems(queue[0].items);
+    whoosh();
+    stage.classList.add('in');
+    await sleep(800);
+    while (queue.length) {
+      const s = queue.shift();
+      setItems(s.items);
+      volume = (s.volume ?? 70) / 100;
+      if (s.sound === false) soundOn = false;
+      else if (!DEMO || P.get('sound') === '1') soundOn = true;
+      const who = $('who');
+      who.replaceChildren();
+      const b = document.createElement('b');
+      b.textContent = s.user;
+      who.append('🎁 ', b, ` gifted ${s.amount} sub${s.amount === 1 ? '' : 's'}`);
+      for (let k = 0; k < s.results.length; k++) {
+        $('count').textContent = s.results.length > 1 ? `Spin ${k + 1} of ${s.results.length}` : 'Spin the wheel';
+        $('result').className = 'result spinning';
+        $('text').textContent = 'Spinning…';
+        $('chip').style.background = '#ffffff';
+        highlight = -1;
+        await spinTo(s.results[k], s.spinSeconds || 5);
+        const it = items[s.results[k]];
+        highlight = s.results[k];
+        draw();
+        $('result').className = 'result landed';
+        $('text').textContent = it.text;
+        $('chip').style.background = it.color;
+        win();
+        await sleep(2800);
+      }
+    }
+    await sleep(900);
+    stage.classList.add('out');
+    stage.classList.remove('in');
+    await sleep(700);
+    running = false;
+    if (queue.length) run();
+  }
+  function onSpin(s) {
+    if (!s || !Array.isArray(s.results) || !s.results.length || !Array.isArray(s.items) || s.items.length < 2) return;
+    queue.push(s);
+    if (!running) run();
+  }
+
+  window.addEventListener('resize', layout);
+  (document.fonts ? document.fonts.load("800 40px Outfit").catch(() => {}) : Promise.resolve()).then(() => {
+    layout();
+    fetch('/overlay/wheel/state').then((r) => r.json()).then((st) => {
+      if (st && st.items && st.items.length >= 2) setItems(st.items);
+      if (st && st.volume != null) volume = st.volume / 100;
+    }).catch(() => {}).finally(() => DEMO && demo());
+  });
+
+  // Demo: spins on a loop with your wheel (or sample items).
+  function demo() {
+    const loop = () => {
+      if (!running) onSpin({ user: 'GenerousViewer', amount: 10, items, results: [Math.floor(Math.random() * items.length), Math.floor(Math.random() * items.length)], spinSeconds: 4 });
+      setTimeout(loop, 2500);
+    };
+    loop();
+  }
+
+  if (!DEMO) {
+    (function connect() {
+      const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+      ws.onmessage = (ev) => {
+        let m;
+        try { m = JSON.parse(ev.data); } catch { return; }
+        if (m.type === 'wheel') onSpin(m.data);
+        else if (m.type === 'wheel:items' && !running && m.data) setItems(m.data.items);
+      };
+      ws.onclose = () => setTimeout(connect, 2000);
+    })();
+  }
+</script>
+</body>
+</html>

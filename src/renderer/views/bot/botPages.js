@@ -1,7 +1,7 @@
 // Chat-bot pages of the Steez UI (vanilla DOM, mounted by BotPage.jsx).
 // All user data is inserted as text nodes — never innerHTML.
 import { toast as uiToast } from '../../ui.jsx';
-import { api, buffers, onBot } from '../../lib/bot.js';
+import { api, buffers, onBot, steezInfo } from '../../lib/bot.js';
 import { labelOf } from '../../lib/search.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -1170,8 +1170,151 @@ function pageCasino(main, on) {
 }
 
 // ─── Mounting ────────────────────────────────────────────────
+// ─── Spin Wheel: one spin per N subs one person gifts at once ───
+function pageWheel(main) {
+  add(main, head('Spin Wheel', 'When one person gifts 5 or more subs at once, half a wheel slides in on stream and spins once for every 5. 25 gifted subs is 5 spins. Single gifts from different people don’t count.'));
+  let W = null;
+  let colors = [];
+  let timer = null;
+  const saveNow = async (patch) => {
+    const r = await api.action('wheel:save', patch);
+    W = r.settings;
+  };
+  const saveSoon = (patch, wait = 400) => {
+    Object.assign(W, patch);
+    clearTimeout(timer);
+    timer = setTimeout(() => saveNow(patch).catch((e) => toast(e.message, true)), wait);
+  };
+
+  // what's on the wheel
+  const list = h('div', { class: 'wheel-items' });
+  const itemsInfo = h('div', { class: 'faint small grow' });
+  function drawItems() {
+    const items = W.items;
+    itemsInfo.textContent = `${items.filter((i) => i.text.trim()).length} on the wheel. A higher chance makes that one land more often.`;
+    put(list, items.map((it, k) => {
+      const color = h('input', { type: 'color', value: it.color, title: 'Slice color' });
+      color.addEventListener('input', () => ((it.color = color.value), saveSoon({ items: W.items }, 300)));
+      const text = h('input', { type: 'text', value: it.text, placeholder: 'A challenge, a reward, anything', maxlength: 80 });
+      text.addEventListener('input', () => ((it.text = text.value), saveSoon({ items: W.items }), (itemsInfo.textContent = `${W.items.filter((i) => i.text.trim()).length} on the wheel. A higher chance makes that one land more often.`)));
+      const chance = h('select', { title: 'Chance' }, [1, 2, 3, 4, 5].map((n) => h('option', { value: n }, n === 1 ? 'Normal' : `${n}× chance`)));
+      chance.value = String(it.weight || 1);
+      chance.addEventListener('change', () => ((it.weight = Number(chance.value)), saveSoon({ items: W.items }, 0)));
+      const del = btn('✕', () => {
+        if (W.items.length <= 2) return toast('The wheel needs at least 2 things', true);
+        W.items.splice(k, 1);
+        saveSoon({ items: W.items }, 0);
+        drawItems();
+      }, 'ghost sm');
+      del.title = 'Remove';
+      return h('div', { class: 'wheel-item' }, color, text, chance, del);
+    }));
+  }
+  const addBtn = btn('+ Add to wheel', () => {
+    W.items.push({ id: 'n' + Date.now().toString(36), text: '', color: colors[W.items.length % colors.length] || '#5b8cff', weight: 1 });
+    drawItems();
+    const inputs = list.querySelectorAll('input[type=text]');
+    inputs[inputs.length - 1]?.focus();
+  }, 'primary');
+
+  // live preview (the real overlay: it slides in when you press a test button)
+  const frame = h('iframe', { title: 'Wheel preview', tabindex: '-1', sandbox: 'allow-scripts allow-same-origin' });
+  const stage = h('div', { class: 'wheel-stage' }, h('div', { class: 'wheel-stage-note' }, 'The wheel slides in here when someone gifts subs. Press a test button to try it.'), frame);
+  new ResizeObserver(() => (frame.style.transform = `scale(${stage.clientWidth / 1920})`)).observe(stage);
+  let overlayUrl = '';
+  steezInfo().then((i) => {
+    overlayUrl = (i.baseUrl || '') + '/overlay/wheel';
+    frame.src = overlayUrl;
+  });
+  const test = (spins) => async () => {
+    const r = await api.action('wheel:test', { spins });
+    if (r.error) return toast(r.error, true);
+    toast(`Test: ${r.results.join(' · ')}`);
+    loadHistory();
+  };
+
+  // settings
+  const num = (key, min, max) => {
+    const i = h('input', { type: 'number', min, max, step: 1 });
+    i.addEventListener('change', () => saveSoon({ [key]: Number(i.value) }, 0));
+    return i;
+  };
+  const tog = (key, labelText) => {
+    const c = h('input', { type: 'checkbox' });
+    c.addEventListener('change', () => saveSoon({ [key]: c.checked }, 0));
+    return { c, el: h('label', { class: 'check' }, c, h('span', {}, labelText)) };
+  };
+  const rng = (key, min, max, suffix) => {
+    const r = h('input', { type: 'range', min, max, step: 1 });
+    const out = h('span', { class: 'mono small faint', style: 'width:48px;text-align:right' });
+    r.addEventListener('input', () => ((out.textContent = r.value + suffix), saveSoon({ [key]: Number(r.value) }, 250)));
+    return { r, out, el: h('div', { class: 'row nowrap' }, h('div', { class: 'grow' }, r), out) };
+  };
+  const field = (labelText, input, help) => h('label', { class: 'field' }, h('span', {}, labelText), input, help ? h('div', { class: 'help' }, help) : null);
+  const enabled = tog('enabled', 'Spin the wheel for gifted subs');
+  const perSpin = num('perSpin', 1, 500);
+  const maxSpins = num('maxSpins', 1, 100);
+  const secs = rng('spinSeconds', 2, 15, ' s');
+  const sound = tog('sound', 'Sound effects');
+  const vol = rng('volume', 0, 100, '%');
+  const chat = tog('chat', 'Post the results in chat when the wheel stops');
+  const msg = h('input', { type: 'text', maxlength: 300 });
+  msg.addEventListener('input', () => saveSoon({ chatMessage: msg.value }));
+  function fillSettings() {
+    enabled.c.checked = W.enabled;
+    perSpin.value = W.perSpin;
+    maxSpins.value = W.maxSpins;
+    secs.r.value = W.spinSeconds;
+    secs.out.textContent = W.spinSeconds + ' s';
+    sound.c.checked = W.sound;
+    vol.r.value = W.volume;
+    vol.out.textContent = W.volume + '%';
+    chat.c.checked = W.chat;
+    msg.value = W.chatMessage;
+  }
+
+  // recent spins
+  const hist = h('div', { class: 'wheel-history' });
+  async function loadHistory() {
+    const r = await api.action('wheel:get');
+    const rows = (r.history || []).slice(0, 12);
+    put(hist, rows.length
+      ? rows.map((x) => h('div', { class: 'wheel-hist-row' },
+          h('div', { class: 'row nowrap' }, h('b', { class: 'grow' }, `${x.user} · ${x.amount} gifted${x.test ? ' (test)' : ''}`), h('span', { class: 'faint small' }, ago(x.at))),
+          h('div', { class: 'faint small' }, x.results.join(' · '))))
+      : h('div', { class: 'faint' }, 'No spins yet.'));
+  }
+
+  add(main,
+    h('div', { class: 'grid2' },
+      card('What’s on the wheel', list, h('div', { class: 'row', style: 'margin-top:12px' }, itemsInfo, addBtn)),
+      card('Preview',
+        stage,
+        h('div', { class: 'row', style: 'margin-top:12px;flex-wrap:wrap' },
+          btn('Test 1 spin', test(1), 'primary'), btn('Test 25 gifted (5 spins)', test(5)),
+          h('div', { class: 'grow' }), btn('Copy OBS link', () => overlayUrl && copy(overlayUrl))),
+        h('div', { class: 'help', style: 'margin-top:8px' }, 'Add the link in OBS as a full-screen Browser source (1920 × 1080). Tests show in OBS too, but never post in chat. For sound in OBS, tick “Control audio via OBS” on the source.'))),
+    h('div', { class: 'grid2' },
+      card('Settings',
+        enabled.el,
+        h('div', { class: 'grid2', style: 'margin:10px 0 0' }, field('Subs per spin', perSpin, 'Gifted at once by one person'), field('Most spins per gift', maxSpins, 'So a 500 gift bomb doesn’t spin all night')),
+        field('Spin length', secs.el),
+        sound.el, field('Volume', vol.el),
+        chat.el, field('Chat message', msg, 'Use ${user}, ${amount}, ${spins} and ${results}.')),
+      card('Recent spins', hist)));
+
+  api.action('wheel:get').then((r) => {
+    W = r.settings;
+    colors = r.colors || [];
+    drawItems();
+    fillSettings();
+    loadHistory();
+  });
+}
+
 const PAGES = {
   overview: pageOverview,
+  wheel: pageWheel,
   commands: pageCommands,
   timers: pageTimers,
   moderation: pageModeration,
