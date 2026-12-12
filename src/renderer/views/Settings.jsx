@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { PageHeader, Panel, Button, Field, Toggle, Tabs, Pill, copyText, toast, useAction } from '../ui.jsx';
 import { api } from '../lib/bot.js';
 import BotPage from './bot/BotPage.jsx';
+import { DataPanel } from './DataLocation.jsx';
 
 const REDIRECT = 'http://localhost:43111';
 
@@ -319,12 +320,7 @@ export default function Settings({ twitch, update }) {
           <div>
             <Updates update={update} settings={settings} setSettings={setSettings} />
             <Imports />
-            <Panel title="Data">
-              <div className="row">
-                <div className="grow faint small">Settings, viewers, logs and backups are stored on this PC only.</div>
-                <Button onClick={() => window.steez.openDataFolder()}>Open data folder</Button>
-              </div>
-            </Panel>
+            <DataPanel />
           </div>
         </div>
       ) : (

@@ -55,6 +55,11 @@ contextBridge.exposeInMainWorld('steez', {
   open: (url) => ipcRenderer.invoke('steez:open', url),
   copy: (text) => ipcRenderer.invoke('steez:copy', text),
   openDataFolder: () => ipcRenderer.invoke('steez:openLogs'),
+  data: {
+    info: () => ipcRenderer.invoke('steez:data:info'),
+    move: (opts) => ipcRenderer.invoke('steez:data:move', opts),
+    ackMove: () => ipcRenderer.invoke('steez:data:ackMove'),
+  },
   win: {
     minimize: () => ipcRenderer.invoke('win:minimize'),
     maximize: () => ipcRenderer.invoke('win:maximize'),

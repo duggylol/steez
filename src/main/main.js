@@ -12,10 +12,12 @@ import { createFeatures, registerBotFeatures } from './features.js';
 import { runBootUpdate, createBackgroundUpdater, updateLog } from './updater.js';
 import { findSongSeek, findQueueUp, describeImports } from './importer.js';
 import { xmasOverlays, XMAS_STINGER_DIR } from './xmasOverlays.js';
+import { resolveDataDir, missingDataDir, dataMoved, defaultDataDir, dataInfo, folderForDrive, requestMove, clearMoveResult, DATA_FOLDER_NAME } from './dataLocation.js';
 
 const require = createRequire(import.meta.url);
 // Testing: run with a throwaway profile, and optionally save screenshots of every page.
-if (process.env.STEEZ_USER_DATA) app.setPath('userData', process.env.STEEZ_USER_DATA);
+// Also finishes a data move asked for in Settings, and points Steez at the folder in use.
+resolveDataDir();
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(here, '../..');
 const DEV = process.env.STEEZ_DEV === '1';
@@ -396,6 +398,33 @@ function registerIpc() {
     return true;
   });
   ipcMain.handle('steez:openLogs', () => shell.openPath(app.getPath('userData')));
+  ipcMain.handle('steez:data:info', () => dataInfo());
+  ipcMain.handle('steez:data:ackMove', () => clearMoveResult());
+  // Move everything Steez saved to another drive or folder. Checks it now, does it on the next start.
+  ipcMain.handle('steez:data:move', async (e, opts = {}) => {
+    let to = opts.drive ? folderForDrive(opts.drive) : opts.folder;
+    if (opts.choose) {
+      const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), {
+        title: 'Choose where Steez keeps its data',
+        properties: ['openDirectory', 'createDirectory'],
+      });
+      if (r.canceled || !r.filePaths[0]) return { canceled: true };
+      to = r.filePaths[0];
+      const empty = !fs.readdirSync(to).length;
+      if (!empty && path.basename(to).toLowerCase() !== DATA_FOLDER_NAME.toLowerCase()) to = path.join(to, DATA_FOLDER_NAME);
+    }
+    const move = requestMove(to);
+    if (opts.dryRun) {
+      // Only checking: put things back as they were.
+      fs.rmSync(path.join(defaultDataDir(), 'data-move.json'), { force: true });
+      return { ...move, dryRun: true };
+    }
+    setTimeout(() => {
+      app.relaunch();
+      app.quit();
+    }, 400);
+    return move;
+  });
   ipcMain.handle('steez:chat:popout', () => openChatPopout());
   ipcMain.handle('steez:chat:onTop', (e, on) => {
     const w = BrowserWindow.fromWebContents(e.sender);
@@ -424,6 +453,22 @@ if (!app.requestSingleInstanceLock()) {
   app.setAppUserModelId('gg.steez.app');
 
   app.whenReady().then(async () => {
+    // The data was moved to a drive that isn't there (unplugged?): don't start over with empty data.
+    if (missingDataDir()) {
+      const pick = dialog.showMessageBoxSync({
+        type: 'warning',
+        title: 'Steez',
+        message: "Steez can't find your data",
+        detail: `Your Steez data is in ${missingDataDir()}, but that drive or folder isn't available right now. Connect the drive, then click Try again.`,
+        buttons: ['Try again', 'Quit'],
+        defaultId: 0,
+        cancelId: 1,
+        noLink: true,
+      });
+      if (pick !== 0) return app.exit(0);
+      app.relaunch();
+      return app.exit(0);
+    }
     registerIpc();
     splash = createSplash();
     const minimum = sleep(process.env.STEEZ_SNAPSHOTS ? 3000 : 1600); // let the intro animation finish
@@ -453,6 +498,14 @@ if (!app.requestSingleInstanceLock()) {
     updater = createBackgroundUpdater({ onState: (s) => send('steez:update', s) });
     setTimeout(() => updater.check(), 60_000);
     if (process.env.STEEZ_SNAPSHOTS) snapshotPages(process.env.STEEZ_SNAPSHOTS);
+    // OBS file sources may still point at the now-playing page in the old default folder: keep it fresh there.
+    if (dataMoved()) {
+      try {
+        fs.copyFileSync(path.join(app.getPath('userData'), 'songseek-overlay.html'), path.join(defaultDataDir(), 'songseek-overlay.html'));
+      } catch {
+        /* SongSeek off */
+      }
+    }
   });
 
   /** Dev/test helper: screenshot each page into `dir`, then quit. */

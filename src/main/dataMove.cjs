@@ -1,0 +1,150 @@
+// The file work behind moving Steez's data folder (see dataLocation.js). No Electron here, so it can be tested.
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+
+const POINTER = 'data-location.json';
+const PENDING = 'data-move.json';
+const RESULT = 'data-move-result.json';
+const CONTROL = new Set([POINTER, PENDING, PENDING + '.running', RESULT]);
+/** Chromium caches: rebuilt by themselves, never worth copying. */
+const CACHES = new Set(['Cache', 'Code Cache', 'GPUCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'GrShaderCache', 'ShaderCache', 'GPUPersistentCache', 'Crashpad']);
+/** Left behind in the default folder: OBS browser sources may point at this file there. */
+const KEEP_IN_DEFAULT = new Set(['songseek-overlay.html']);
+const DATA_FOLDER_NAME = 'Steez Data';
+
+function readJson(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+function writeJson(file, data) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(data, null, 2));
+}
+const norm = (p) => path.resolve(String(p || '')).replace(/[\\/]+$/, '').toLowerCase();
+const same = (a, b) => norm(a) === norm(b);
+/** True when `child` is `parent` or inside it. */
+const inside = (child, parent) => {
+  const c = norm(child);
+  const p = norm(parent);
+  return c === p || c.startsWith(p + path.sep);
+};
+const driveOf = (p) => path.parse(path.resolve(p)).root.toUpperCase();
+const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/** Every file Steez should carry along, as paths relative to `dir` (caches and control files left out). */
+function listDataFiles(dir) {
+  const out = [];
+  const walk = (rel) => {
+    let entries;
+    try {
+      entries = fs.readdirSync(path.join(dir, rel), { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      const r = rel ? path.join(rel, e.name) : e.name;
+      if (!rel && (CACHES.has(e.name) || CONTROL.has(e.name) || e.name === 'lockfile')) continue;
+      if (e.isDirectory()) walk(r);
+      else if (e.isFile() && !/\.tmp$/i.test(e.name)) {
+        try {
+          out.push({ rel: r, size: fs.statSync(path.join(dir, r)).size });
+        } catch {
+          /* vanished */
+        }
+      }
+    }
+  };
+  walk('');
+  return out;
+}
+
+/** Waits (up to `ms`) for a closing Steez to let go of its folder. */
+function waitForRelease(dir, ms = 20000) {
+  const lock = path.join(dir, 'lockfile');
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    if (!fs.existsSync(lock)) break;
+    try {
+      fs.closeSync(fs.openSync(lock, 'r+'));
+      break;
+    } catch (e) {
+      if (!['EBUSY', 'EPERM', 'EACCES'].includes(e.code)) break;
+      sleepSync(250);
+    }
+  }
+  sleepSync(300);
+}
+
+/** Copies `from` → `to`, checks every copy, then removes the originals. Throws if anything is off. */
+function moveData(from, to, { control = from } = {}) {
+  if (!fs.existsSync(from)) throw new Error(`The current data folder ${from} is missing.`);
+  if (inside(to, from) || inside(from, to)) throw new Error('The new folder cannot be inside the old one (or the other way round).');
+  fs.mkdirSync(to, { recursive: true });
+  const files = listDataFiles(from);
+  let bytes = 0;
+  for (const f of files) {
+    const dest = path.join(to, f.rel);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.copyFileSync(path.join(from, f.rel), dest);
+    bytes += f.size;
+  }
+  for (const f of files) {
+    let size = -1;
+    try {
+      size = fs.statSync(path.join(to, f.rel)).size;
+    } catch {
+      /* missing */
+    }
+    if (size !== f.size) throw new Error(`Copy check failed for ${f.rel}. Nothing was removed; your data is still in ${from}.`);
+  }
+  // Every copy checks out: point Steez at the new folder, then clear the old one.
+  if (same(to, control)) fs.rmSync(path.join(control, POINTER), { force: true });
+  else writeJson(path.join(control, POINTER), { dir: path.resolve(to), movedAt: Date.now() });
+  let left = 0;
+  const fromIsControl = same(from, control);
+  for (const f of files) {
+    if (fromIsControl && KEEP_IN_DEFAULT.has(f.rel)) continue;
+    try {
+      fs.rmSync(path.join(from, f.rel), { force: true });
+    } catch {
+      left++;
+    }
+  }
+  for (const c of CACHES) fs.rmSync(path.join(from, c), { recursive: true, force: true, maxRetries: 2 });
+  // Remove folders left empty (deepest first); folders that still hold something stay.
+  const prune = (dir) => {
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      // Leftovers of a save that never finished are not data: they go too.
+      if (e.isFile() && /\.tmp$/i.test(e.name)) fs.rmSync(path.join(dir, e.name), { force: true });
+      if (!e.isDirectory()) continue;
+      const sub = path.join(dir, e.name);
+      prune(sub);
+      try {
+        fs.rmdirSync(sub);
+      } catch {
+        /* not empty */
+      }
+    }
+  };
+  prune(from);
+  if (!fromIsControl) {
+    try {
+      if (!fs.readdirSync(from).filter((n) => n !== 'lockfile').length) fs.rmSync(from, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
+  }
+  return { files: files.length, bytes, left };
+}
+
+module.exports = { POINTER, PENDING, RESULT, DATA_FOLDER_NAME, readJson, writeJson, same, inside, driveOf, sleepSync, listDataFiles, waitForRelease, moveData };
