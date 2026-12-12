@@ -29,6 +29,15 @@ export const SCOPES = {
     'moderator:manage:announcements',
     'moderator:manage:banned_users',
     'moderator:manage:chat_messages',
+    // Twitch's own polls, predictions, raids, ads, mods/VIPs, warnings and shield mode (the AI can run them).
+    'channel:manage:polls',
+    'channel:manage:predictions',
+    'channel:manage:raids',
+    'channel:edit:commercial',
+    'channel:manage:moderators',
+    'channel:manage:vips',
+    'moderator:manage:warnings',
+    'moderator:manage:shield_mode',
   ],
   bot: [
     'chat:read',

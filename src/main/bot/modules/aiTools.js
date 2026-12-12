@@ -4,6 +4,8 @@ import { db, save, findUser } from '../store.js';
 import { LEVELS } from '../core/bot.js';
 import * as api from '../twitch/api.js';
 import { fmtDuration, normLogin } from '../util.js';
+import { createTwitchTools } from './aiTwitchTools.js';
+import { createSteezTools } from './aiSteezTools.js';
 
 const str = (description, extra = {}) => ({ type: 'string', description, ...extra });
 const num = (description, extra = {}) => ({ type: 'number', description, ...extra });
@@ -14,6 +16,7 @@ export function createAiTools(bot) {
   const run = (name, args) => bot.runAction(name, args);
 
   // level: 'everyone' tools stay open to viewers; 'moderator' tools follow the AI "control level" setting.
+  const steezTools = createSteezTools(bot);
   const TOOLS = [
     // ─── Music ───────────────────────────────────────────────
     {
@@ -109,17 +112,17 @@ export function createAiTools(bot) {
     },
     // ─── Community ───────────────────────────────────────────
     {
-      name: 'start_poll',
+      name: 'chat_vote_poll',
       level: 'moderator',
-      description: 'Start a chat poll (viewers vote with !vote <number>).',
+      description: "Steez's own chat poll (viewers type !vote <number>). Only when someone asks for a !vote poll specifically; for a normal poll use twitch_poll.",
       input: obj({ question: str('The question'), options: { type: 'array', items: { type: 'string' }, minItems: 2, maxItems: 6 }, seconds: num('Optional duration in seconds') }, ['question', 'options']),
       run: (a) => run('poll:start', a),
     },
-    { name: 'end_poll', level: 'moderator', description: 'End the running chat poll and post the results.', input: obj({}), run: () => run('poll:end') },
+    { name: 'chat_vote_end', level: 'moderator', description: 'End the running Steez !vote chat poll and post the results.', input: obj({}), run: () => run('poll:end') },
     {
       name: 'open_bets',
       level: 'moderator',
-      description: 'Open a points prediction: viewers bet with !bet <option> <amount>.',
+      description: "Open Steez loyalty-points bets (viewers type !bet <option> <amount>). Only when someone asks for points bets; for Twitch's channel-points prediction use twitch_prediction.",
       input: obj({ question: str('What will happen?'), options: { type: 'array', items: { type: 'string' }, minItems: 2, maxItems: 6 } }, ['question', 'options']),
       run: (a) => run('bets:open', a),
     },
@@ -212,22 +215,27 @@ export function createAiTools(bot) {
         return { command: `!${n}` };
       },
     },
-    {
-      name: 'timeout_user',
-      level: 'moderator',
-      description: 'Time out a viewer for breaking the rules. Only when the requester explicitly asks. Never the streamer, mods or the bot.',
-      input: obj({ username: str('Viewer username'), seconds: num('Duration 1-600', { minimum: 1, maximum: 600 }), reason: str('Reason') }, ['username', 'seconds']),
-      run: async ({ username, seconds, reason }) => {
-        const login = normLogin(username);
-        if ([bot.state.channel, bot.state.botLogin, bot.relay?.info?.login].includes(login)) throw new Error('Not allowed.');
-        const u = await api.getUserByLogin(login);
-        if (!u) throw new Error('No such user.');
-        const ok = await bot.timeout({ login, id: u.id }, Math.min(600, Math.max(1, Number(seconds) || 60)), reason || 'Timed out via AI');
-        return { ok };
-      },
-    },
-    { name: 'shield_mode', level: 'moderator', description: 'Turn shield mode (followers-only + slow mode) on or off.', input: obj({ on: { type: 'boolean' } }, ['on']), run: ({ on }) => run('shield', { on }) },
+    // Timeouts, bans and shield mode: see aiTwitchTools.js (Twitch's own commands).
+    ...createTwitchTools(bot),
+    // The rest of Steez (timers, quotes, shop, wheel, stats, …): loaded only when needed, via tool search.
+    ...steezTools.filter((t) => t.name !== 'stream_marker').map((t) => ({ ...t, defer: true })),
   ];
+
+  // One "marker" request does both: a Twitch stream marker and a moment in Steez's Hype & Clips list.
+  const twitchMarker = TOOLS.find((t) => t.name === 'twitch_marker');
+  const steezMarker = steezTools.find((t) => t.name === 'stream_marker');
+  if (twitchMarker && steezMarker) {
+    const twitchRun = twitchMarker.run;
+    twitchMarker.run = async ({ description } = {}, ctx) => {
+      const steez = await steezMarker.run({ note: description }, ctx);
+      try {
+        return { steez, twitch: await twitchRun({ description }, ctx) };
+      } catch (e) {
+        return { steez, twitch: e.message };
+      }
+    };
+    twitchMarker.description += ' Also saves the moment in Steez\'s Hype & Clips list.';
+  }
 
   const levelValue = (l) => LEVELS[l] ?? 0;
   const required = (t) => {

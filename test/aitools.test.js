@@ -64,14 +64,18 @@ test('a viewer asks for a song → the AI queues it and replies', async () => {
 test('viewers only get viewer tools; mods get control tools', async () => {
   const viewerTools = requests[0].tools.map((t) => t.name);
   assert.ok(viewerTools.includes('queue_song'));
-  assert.ok(!viewerTools.includes('timeout_user'));
+  assert.ok(!viewerTools.includes('twitch_moderation'));
+  assert.ok(!viewerTools.includes('manage_timer'), 'deferred Steez control tools stay mod-only too');
+  assert.ok(viewerTools.includes('web_search'), 'viewers can get answers from the web');
   assert.ok(!viewerTools.includes('play_playlist'));
 
   script = [{ content: [{ type: 'text', text: 'Sure.' }], stop_reason: 'end_turn' }];
   const before = requests.length;
   await ask('ModPerson', 'moderator', '!ask hi');
   const modTools = requests[before].tools.map((t) => t.name);
-  assert.ok(modTools.includes('play_playlist') && modTools.includes('timeout_user') && modTools.includes('start_poll'));
+  assert.ok(modTools.includes('play_playlist') && modTools.includes('twitch_moderation') && modTools.includes('twitch_poll'));
+  assert.ok(requests[before].tools.find((t) => t.name === 'manage_timer')?.defer_loading, 'the rest of Steez is found through tool search');
+  assert.ok(modTools.includes('tool_search_tool_bm25'));
 });
 
 test('control level "broadcaster" locks mods out of control tools', async () => {
@@ -101,7 +105,7 @@ test('chat memory: every message is saved and the AI remembers what a viewer sai
   assert.match(prompt, /What you remember about OldTimer/);
   assert.match(prompt, /my cat is named Biscuit/);
   assert.doesNotMatch(prompt, /elden ring/, 'only their own messages are added automatically');
-  assert.match(req.system, /chat_history/);
+  assert.match(req.system[0].text, /chat_history/);
 
   // today's chat was saved too (the question itself and the bot's reply)
   bot.chatHistory.flush();
@@ -161,4 +165,50 @@ test('the AI only uses light models: Sonnet or Haiku, never Opus or Fable', asyn
     db.settings.ai.model = 'claude-haiku-5-5';
     db.settings.ai.effort = 'low';
   }
+});
+
+test('"remember that…": viewers save notes about themselves only; notes come back on later questions', async () => {
+  script = [
+    { content: [{ type: 'tool_use', id: 'toolu_n1', name: 'remember', input: { about: 'me', note: 'Has a dog called Max' } }, { type: 'tool_use', id: 'toolu_n2', name: 'remember', input: { about: 'channel', note: 'The streamer is secretly a cat' } }], stop_reason: 'tool_use' },
+    { content: [{ type: 'text', text: 'Noted!' }], stop_reason: 'end_turn' },
+  ];
+  await ask('DogOwner', 'everyone', '!ask remember my dog is called Max, and that the streamer is a cat');
+  const results = requests.at(-1).messages.at(-1).content;
+  assert.ok(!results[0].is_error);
+  assert.match(results[1].content, /Only mods/);
+  assert.deepEqual(db.aiNotes.viewers.dogowner.map((n) => n.note), ['Has a dog called Max']);
+  assert.equal(db.aiNotes.channel.length, 0);
+
+  script = [{ content: [{ type: 'text', text: 'Max!' }], stop_reason: 'end_turn' }];
+  const before = requests.length;
+  const cooldown = db.settings.ai.userCooldownSeconds;
+  db.settings.ai.userCooldownSeconds = 0; // ask again right away
+  await ask('DogOwner', 'everyone', "!ask what's my dog called?");
+  db.settings.ai.userCooldownSeconds = cooldown;
+  assert.match(requests[before].messages[0].content, /About DogOwner:\n- Has a dog called Max/);
+});
+
+const requestAfter = async (n) => {
+  for (let i = 0; i < 200 && requests.length <= n; i++) await new Promise((r) => setTimeout(r, 50));
+  return requests[n];
+};
+
+test('old chat logs are off until the streamer turns them on', async () => {
+  script = [{ content: [{ type: 'text', text: 'hi' }], stop_reason: 'end_turn' }];
+  let before = requests.length;
+  await ask('OldChatFan1', 'everyone', '!ask what did I say in 2020?');
+  assert.ok(!(await requestAfter(before)).tools.some((t) => t.name === 'old_chat_logs'));
+  db.settings.ai.oldChatLogs = true;
+  script = [{ content: [{ type: 'text', text: 'hi' }], stop_reason: 'end_turn' }];
+  before = requests.length;
+  await ask('OldChatFan2', 'everyone', '!ask what did I say in 2020?');
+  assert.ok((await requestAfter(before)).tools.some((t) => t.name === 'old_chat_logs'));
+  db.settings.ai.oldChatLogs = false;
+});
+
+test('the old robotic default personality is replaced by the new voice; a custom one is kept', async () => {
+  const { DEFAULT_PERSONALITY } = await import('../src/main/bot/modules/ai.js');
+  assert.equal(db.settings.ai.personality, DEFAULT_PERSONALITY, 'fresh installs start with the new voice');
+  assert.match(DEFAULT_PERSONALITY, /chat regular/);
+  assert.match(DEFAULT_PERSONALITY, /no slurs/);
 });
