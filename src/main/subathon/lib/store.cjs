@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { GOAL_STYLE_DEFAULTS } = require('./goalStyle.cjs');
+const { writeFileDurable, readJsonRecover } = require('../../safeFile.cjs');
 
 function randomCode(len) {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -97,18 +98,7 @@ function merge(base, over) {
  * the target so the rename fails — fall back to a direct write instead of losing the save.
  */
 function writeFileSafe(file, text) {
-  const tmp = file + '.tmp';
-  try {
-    fs.writeFileSync(tmp, text);
-    fs.renameSync(tmp, file);
-  } catch {
-    fs.writeFileSync(file, text);
-    try {
-      fs.unlinkSync(tmp);
-    } catch {
-      /* ignore */
-    }
-  }
+  writeFileDurable(file, text);
 }
 
 function createDb(dataDir, log) {
@@ -117,10 +107,11 @@ function createDb(dataDir, log) {
   fs.mkdirSync(uploadDir, { recursive: true });
   let db;
   let existed = false;
-  try {
-    db = merge(defaults(), JSON.parse(fs.readFileSync(dbFile, 'utf8')));
+  const loaded = readJsonRecover(dbFile, 'Subathon');
+  if (loaded.data && typeof loaded.data === 'object') {
+    db = merge(defaults(), loaded.data);
     existed = true;
-  } catch {
+  } else {
     db = defaults();
   }
   let saveTimer = null;

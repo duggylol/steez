@@ -60,6 +60,14 @@ contextBridge.exposeInMainWorld('steez', {
     move: (opts) => ipcRenderer.invoke('steez:data:move', opts),
     ackMove: () => ipcRenderer.invoke('steez:data:ackMove'),
   },
+  backups: {
+    list: () => ipcRenderer.invoke('steez:backups:list'),
+    create: () => ipcRenderer.invoke('steez:backups:create'),
+    restore: (id) => ipcRenderer.invoke('steez:backups:restore', id),
+    open: () => ipcRenderer.invoke('steez:backups:open'),
+    ack: () => ipcRenderer.invoke('steez:backups:ack'),
+    keep: () => ipcRenderer.invoke('steez:backups:keep'),
+  },
   win: {
     minimize: () => ipcRenderer.invoke('win:minimize'),
     maximize: () => ipcRenderer.invoke('win:maximize'),

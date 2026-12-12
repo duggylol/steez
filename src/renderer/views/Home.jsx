@@ -2,6 +2,7 @@ import BotPage from './bot/BotPage.jsx';
 import { Icon } from '../ui.jsx';
 import { FeaturesPanel } from '../lib/features.jsx';
 import { DataDrivePrompt } from './DataLocation.jsx';
+import { DataProblemPrompt } from './Backups.jsx';
 
 const SHORTCUTS = [
   { id: 'music', icon: 'music', title: 'Song Requests', text: 'Spotify, YouTube and SoundCloud requests from chat and channel points.' },
@@ -26,6 +27,7 @@ export default function Home({ go }) {
       </div>
       <FeaturesPanel go={go} />
       <BotPage id="overview" />
+      <DataProblemPrompt go={go} />
       <DataDrivePrompt />
       <style>{`
         .home-shortcuts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 16px; }

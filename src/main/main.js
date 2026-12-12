@@ -18,6 +18,16 @@ const require = createRequire(import.meta.url);
 // Testing: run with a throwaway profile, and optionally save screenshots of every page.
 // Also finishes a data move asked for in Settings, and points Steez at the folder in use.
 resolveDataDir();
+// Put back a backup chosen in Settings → Backups (before anything reads the data).
+const { createBackups, applyPendingRestore, takeRestoreResult } = require('./backups.cjs');
+const { problems: dataProblems } = require('./safeFile.cjs');
+try {
+  applyPendingRestore(app.getPath('userData'));
+} catch (e) {
+  console.error('[restore]', e);
+}
+let lastRestore = takeRestoreResult(app.getPath('userData'));
+let backups = null;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(here, '../..');
 const DEV = process.env.STEEZ_DEV === '1';
@@ -242,8 +252,10 @@ async function startCore() {
   }
 
   // Nothing runs on its own: the first time this version starts (new or existing install),
-  // every feature is switched off and the streamer turns on what they want.
-  if (!steez.get('featuresResetV1')) {
+  // every feature is switched off and the streamer turns on what they want. Same when some data
+  // couldn't be read at start-up (power cut): fresh defaults must not start replying or moderating.
+  const lostData = dataProblems.some((p) => !p.recovered);
+  if (!steez.get('featuresResetV1') || lostData) {
     await features.resetAllOff();
     steez.set('featuresResetV1', Date.now());
     steez.flush();
@@ -399,6 +411,34 @@ function registerIpc() {
   });
   ipcMain.handle('steez:openLogs', () => shell.openPath(app.getPath('userData')));
   ipcMain.handle('steez:data:info', () => dataInfo());
+  ipcMain.handle('steez:backups:list', () => {
+    const seen = new Set();
+    const problems = dataProblems.filter((p) => !seen.has(p.file) && seen.add(p.file)).map(({ name, recovered }) => ({ name, recovered }));
+    const list = backups?.list() || createBackups({ dir: app.getPath('userData') }).list();
+    const hold = (backups || createBackups({ dir: app.getPath('userData') })).hold();
+    return { backups: list.map(({ hash, ...b }) => b), problems, hold, paused: !!backups?.paused, lastRestore };
+  });
+  // "Keep my current data": the streamer doesn't want a backup back; automatic backups resume.
+  ipcMain.handle('steez:backups:keep', () => (backups || createBackups({ dir: app.getPath('userData') })).clearHold());
+  ipcMain.handle('steez:backups:ack', () => (lastRestore = null));
+  ipcMain.handle('steez:backups:create', () => {
+    const b = backups || createBackups({ dir: app.getPath('userData') });
+    return b.snapshot('manual', { force: true });
+  });
+  ipcMain.handle('steez:backups:open', () => {
+    const dir = path.join(app.getPath('userData'), 'backups');
+    fs.mkdirSync(dir, { recursive: true });
+    return shell.openPath(dir);
+  });
+  // Restoring happens on the next start, before anything reads the data.
+  ipcMain.handle('steez:backups:restore', (_e, id) => {
+    (backups || createBackups({ dir: app.getPath('userData') })).requestRestore(String(id));
+    setTimeout(() => {
+      app.relaunch();
+      app.quit();
+    }, 400);
+    return true;
+  });
   ipcMain.handle('steez:data:ackMove', () => clearMoveResult());
   // Move everything Steez saved to another drive or folder. Checks it now, does it on the next start.
   ipcMain.handle('steez:data:move', async (e, opts = {}) => {
@@ -482,6 +522,11 @@ if (!app.requestSingleInstanceLock()) {
     try {
       say('Starting', null);
       await startCore();
+      // Automatic backups. None this session if some data couldn't be read (keeps the good ones).
+      backups = createBackups({ dir: app.getPath('userData'), log: log || console });
+      const lost = dataProblems.filter((p) => !p.recovered);
+      if (lost.length) backups.pause({ names: [...new Set(lost.map((p) => p.name))] });
+      backups.start();
       say('Loading interface', null);
       await createWindow();
     } catch (e) {
@@ -546,6 +591,11 @@ if (!app.requestSingleInstanceLock()) {
     }
     try {
       steez?.flush();
+    } catch {
+      /* ignore */
+    }
+    try {
+      backups?.snapshot('quit');
     } catch {
       /* ignore */
     }

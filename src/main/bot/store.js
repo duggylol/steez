@@ -3,6 +3,9 @@ import path from 'node:path';
 import { config } from './config.js';
 import { defaultSettings, defaultCommands, defaultTimers } from './defaults.js';
 import { log } from './logger.js';
+import { createRequire } from 'node:module';
+
+const { writeFileDurable, readJsonRecover } = createRequire(import.meta.url)('../safeFile.cjs');
 
 const DIR = path.resolve(config.dataDir);
 const FILE = path.join(DIR, 'db.json');
@@ -24,15 +27,14 @@ function load() {
   fs.mkdirSync(DIR, { recursive: true });
   let data = {};
   let fresh = true;
-  if (fs.existsSync(FILE)) {
-    try {
-      data = JSON.parse(fs.readFileSync(FILE, 'utf8'));
-      fresh = false;
-    } catch (e) {
-      const bad = FILE + '.corrupt-' + Date.now();
-      fs.copyFileSync(FILE, bad);
-      log.error(`Database was unreadable; backed up to ${bad} and starting fresh.`, e);
-    }
+  // A damaged file (power cut, crash) falls back to the save before it; see safeFile.cjs.
+  const loaded = readJsonRecover(FILE, 'Chat bot');
+  if (loaded.data && typeof loaded.data === 'object') {
+    data = loaded.data;
+    fresh = false;
+    if (loaded.recovered) log.warn(`Chat bot data was damaged; loaded the copy saved just before it (${loaded.recovered}).`);
+  } else if (loaded.existed) {
+    log.error('Chat bot data was unreadable and had no usable copy; starting fresh. Restore a backup in Settings → Backups.');
   }
   fillDefaults(data, {
     settings: {},
@@ -68,15 +70,7 @@ export function flush() {
   clearTimeout(timer);
   timer = null;
   try {
-    const tmp = FILE + '.tmp';
-    const json = JSON.stringify(db);
-    fs.writeFileSync(tmp, json);
-    try {
-      fs.renameSync(tmp, FILE);
-    } catch {
-      // On Windows, antivirus or file indexing can briefly lock the file; fall back to a direct write.
-      fs.writeFileSync(FILE, json);
-    }
+    writeFileDurable(FILE, JSON.stringify(db));
   } catch (e) {
     log.error('Failed to save database', e);
   }
@@ -84,6 +78,8 @@ export function flush() {
 
 // Rolling daily backup (keeps 7)
 export function backup() {
+  // On hold after unreadable data (see backups.cjs): don't overwrite a good daily copy with fresh data.
+  if (fs.existsSync(path.join(DIR, '..', 'backups', 'hold.json'))) return;
   try {
     flush();
     const bdir = path.join(DIR, 'backups');

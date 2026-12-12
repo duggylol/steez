@@ -3,6 +3,7 @@ import { PageHeader, Panel, Button, Field, Toggle, Tabs, Pill, copyText, toast, 
 import { api } from '../lib/bot.js';
 import BotPage from './bot/BotPage.jsx';
 import { DataPanel } from './DataLocation.jsx';
+import { BackupsPanel } from './Backups.jsx';
 
 const REDIRECT = 'http://localhost:43111';
 
@@ -321,6 +322,7 @@ export default function Settings({ twitch, update }) {
             <Updates update={update} settings={settings} setSettings={setSettings} />
             <Imports />
             <DataPanel />
+            <BackupsPanel />
           </div>
         </div>
       ) : (

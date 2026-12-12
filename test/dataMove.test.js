@@ -92,3 +92,52 @@ test('when a copy does not match, the originals stay and Steez keeps using them'
   assert.ok(fs.existsSync(path.join(def, 'bot', 'db.json')));
   assert.ok(!fs.existsSync(path.join(def, POINTER)));
 });
+
+test('a folder Windows refuses is caught before anything moves (the "EPERM mkdir D:\\Steez Data" case)', { skip: process.platform !== 'win32' }, async () => {
+  const { canWrite, deniedMessage } = require('../src/main/dataMove.cjs');
+  const { execFileSync } = await import('node:child_process');
+  const locked = fs.mkdtempSync(path.join(os.tmpdir(), 'steez-locked-'));
+  const user = process.env.USERNAME;
+  // Like the top of some drives: you may look inside, but not create folders or files.
+  execFileSync('icacls', [locked, '/deny', `${user}:(AD,WD)`], { stdio: 'ignore' });
+  try {
+    const target = path.join(locked, 'Steez Data');
+    const r = canWrite(target);
+    assert.equal(r.ok, false);
+    assert.match(r.code, /EPERM|EACCES/);
+    assert.ok(!fs.existsSync(target));
+    assert.match(deniedMessage(target), /Choose a folder instead/);
+    // A normal folder is fine, and the check leaves nothing behind.
+    const free = path.join(os.tmpdir(), `steez-free-${process.pid}`, 'a', 'Steez Data');
+    assert.equal(canWrite(free).ok, true);
+    assert.ok(!fs.existsSync(path.dirname(path.dirname(free))));
+  } finally {
+    execFileSync('icacls', [locked, '/remove:d', user], { stdio: 'ignore' });
+    fs.rmSync(locked, { recursive: true, force: true });
+  }
+});
+
+test('the write check never removes a folder that was already there; a failed move clears its partial copy', () => {
+  const { canWrite } = require('../src/main/dataMove.cjs');
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'steez-keep-'));
+  fs.writeFileSync(path.join(base, 'mine.txt'), 'keep me');
+  assert.equal(canWrite(path.join(base, 'x', 'y', 'Steez Data')).ok, true);
+  assert.deepEqual(fs.readdirSync(base), ['mine.txt']);
+  assert.equal(canWrite(base).ok, true);
+  assert.equal(fs.readFileSync(path.join(base, 'mine.txt'), 'utf8'), 'keep me');
+
+  const { def, other } = fakeSteez();
+  const real = fs.copyFileSync;
+  let n = 0;
+  fs.copyFileSync = (a, b) => {
+    if (++n === 3) throw Object.assign(new Error('EBUSY: locked'), { code: 'EBUSY' });
+    real(a, b);
+  };
+  try {
+    assert.throws(() => moveData(def, other, { control: def }), /EBUSY/);
+  } finally {
+    fs.copyFileSync = real;
+  }
+  assert.ok(!fs.existsSync(other), 'nothing half-copied is left in the new folder');
+  assert.ok(fs.existsSync(path.join(def, 'bot', 'db.json')));
+});

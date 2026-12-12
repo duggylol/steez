@@ -79,19 +79,48 @@ function waitForRelease(dir, ms = 20000) {
   sleepSync(300);
 }
 
-/** Copies `from` → `to`, checks every copy, then removes the originals. Throws if anything is off. */
-function moveData(from, to, { control = from } = {}) {
-  if (!fs.existsSync(from)) throw new Error(`The current data folder ${from} is missing.`);
-  if (inside(to, from) || inside(from, to)) throw new Error('The new folder cannot be inside the old one (or the other way round).');
-  fs.mkdirSync(to, { recursive: true });
-  const files = listDataFiles(from);
-  let bytes = 0;
-  for (const f of files) {
-    const dest = path.join(to, f.rel);
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.copyFileSync(path.join(from, f.rel), dest);
-    bytes += f.size;
+/**
+ * Can Steez create (or write into) `dir`? Tries for real: makes the folder and a test file, then
+ * removes whatever it made. Windows can refuse folders at the top of a drive (only administrators
+ * may create them there) or in places Windows Security's ransomware protection guards.
+ */
+function canWrite(dir) {
+  dir = path.resolve(dir);
+  let firstMade;
+  try {
+    // mkdirSync says which folder it created first (undefined when they all existed).
+    firstMade = fs.mkdirSync(dir, { recursive: true });
+    const probe = path.join(dir, `.steez-write-test-${process.pid}`);
+    fs.writeFileSync(probe, 'ok');
+    fs.rmSync(probe, { force: true });
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, code: e.code || '', error: e.message || String(e) };
+  } finally {
+    // Remove only the (now empty) folders made here, one by one: never a folder that was already there.
+    if (firstMade) {
+      for (let d = dir; ; d = path.dirname(d)) {
+        try {
+          fs.rmdirSync(d);
+        } catch {
+          break;
+        }
+        if (same(d, firstMade) || path.dirname(d) === d) break;
+      }
+    }
   }
+}
+
+/** The plain-words version of a "not allowed" error for folder `dir`. */
+function deniedMessage(dir) {
+  return (
+    `Windows won't let Steez create or write to ${dir}. This happens at the top of some drives, and in folders guarded by Windows Security's ransomware protection. ` +
+    'Click “Choose a folder instead…” and pick a folder you made yourself on that drive (for example D:\\Games).'
+  );
+}
+
+/** Every copy must match the original's size. */
+function verifyCopies(from, to, files) {
   for (const f of files) {
     let size = -1;
     try {
@@ -101,6 +130,31 @@ function moveData(from, to, { control = from } = {}) {
     }
     if (size !== f.size) throw new Error(`Copy check failed for ${f.rel}. Nothing was removed; your data is still in ${from}.`);
   }
+}
+
+/** Copies `from` → `to`, checks every copy, then removes the originals. Throws if anything is off. */
+function moveData(from, to, { control = from } = {}) {
+  if (!fs.existsSync(from)) throw new Error(`The current data folder ${from} is missing.`);
+  if (inside(to, from) || inside(from, to)) throw new Error('The new folder cannot be inside the old one (or the other way round).');
+  // Only into an empty (or new) folder, so a failed move can clear what it copied without risk.
+  const toWasEmpty = !fs.existsSync(to) || !fs.readdirSync(to).length;
+  if (!toWasEmpty && !same(to, control)) throw new Error(`${to} already has files in it. Pick an empty folder.`);
+  const files = listDataFiles(from);
+  let bytes = 0;
+  try {
+    fs.mkdirSync(to, { recursive: true });
+    for (const f of files) {
+      const dest = path.join(to, f.rel);
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.copyFileSync(path.join(from, f.rel), dest);
+      bytes += f.size;
+    }
+    verifyCopies(from, to, files);
+  } catch (e) {
+    if (toWasEmpty && !same(to, control)) fs.rmSync(to, { recursive: true, force: true });
+    throw e;
+  }
+
   // Every copy checks out: point Steez at the new folder, then clear the old one.
   if (same(to, control)) fs.rmSync(path.join(control, POINTER), { force: true });
   else writeJson(path.join(control, POINTER), { dir: path.resolve(to), movedAt: Date.now() });
@@ -147,4 +201,4 @@ function moveData(from, to, { control = from } = {}) {
   return { files: files.length, bytes, left };
 }
 
-module.exports = { POINTER, PENDING, RESULT, DATA_FOLDER_NAME, readJson, writeJson, same, inside, driveOf, sleepSync, listDataFiles, waitForRelease, moveData };
+module.exports = { canWrite, deniedMessage, POINTER, PENDING, RESULT, DATA_FOLDER_NAME, readJson, writeJson, same, inside, driveOf, sleepSync, listDataFiles, waitForRelease, moveData };

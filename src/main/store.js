@@ -2,31 +2,25 @@
 // feature (songseek, queueup, ...) keeps its own file.
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
+
+const { writeFileDurable, readJsonRecover } = createRequire(import.meta.url)('./safeFile.cjs');
 
 export function createStore(dir, name, defaults = {}) {
   const file = path.join(dir, `${name}.json`);
   let data = structuredClone(defaults);
   let exists = false;
-  try {
-    Object.assign(data, JSON.parse(fs.readFileSync(file, 'utf8')));
+  const loaded = readJsonRecover(file, name);
+  if (loaded.data && typeof loaded.data === 'object') {
+    Object.assign(data, loaded.data);
     exists = true;
-  } catch {
-    /* first run */
   }
   let timer = null;
   const write = () => {
     clearTimeout(timer);
     timer = null;
     try {
-      fs.mkdirSync(dir, { recursive: true });
-      const json = JSON.stringify(data, null, 2);
-      fs.writeFileSync(file + '.tmp', json);
-      try {
-        fs.renameSync(file + '.tmp', file);
-      } catch {
-        // On Windows, antivirus or file indexing can briefly lock the file; fall back to a direct write.
-        fs.writeFileSync(file, json);
-      }
+      writeFileDurable(file, JSON.stringify(data, null, 2));
     } catch (e) {
       console.error(`[store:${name}] save failed`, e);
     }

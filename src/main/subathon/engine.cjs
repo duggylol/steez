@@ -1505,6 +1505,9 @@ function createSubathon(opts) {
   }
   async function close() {
     for (const i of intervals) clearInterval(i);
+    // Save first: Steez may exit before the slower shutdown steps below finish.
+    if (D().timer.running) D().timer.heartbeat = Date.now();
+    store.saveNow();
     if (hostedUrl) await Promise.race([publishHosted(''), new Promise((r) => setTimeout(r, 3000))]);
     tunnel.stop();
     try {

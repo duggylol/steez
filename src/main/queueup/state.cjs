@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { EventEmitter } = require('events');
 const widgetStyles = require('./widgetStyles.cjs');
+const { writeFileDurable, readJsonRecover } = require('../safeFile.cjs');
 
 // Twitch connection details (channel, tokens, bot account) are not here any more:
 // Steez owns the one shared Twitch connection.
@@ -106,16 +107,7 @@ function importLegacyState(raw) {
 
 /** Writes through a temp file and renames it into place, so a crash never leaves half a file. */
 function writeJsonAtomic(file, data) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = file + '.tmp';
-  const json = JSON.stringify(data, null, 2);
-  fs.writeFileSync(tmp, json);
-  try {
-    fs.renameSync(tmp, file);
-  } catch {
-    // On Windows, antivirus or file indexing can briefly lock the file; fall back to a direct write.
-    fs.writeFileSync(file, json);
-  }
+  writeFileDurable(file, JSON.stringify(data, null, 2));
 }
 
 class Store extends EventEmitter {
@@ -137,8 +129,11 @@ class Store extends EventEmitter {
 
   load() {
     try {
-      if (fs.existsSync(this.file)) {
-        const raw = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+      // A damaged file (power cut, crash) falls back to the save before it; see safeFile.cjs.
+      const loaded = readJsonRecover(this.file, 'Viewer queue');
+      if (loaded.existed && !(loaded.data && typeof loaded.data === 'object')) throw new Error('unreadable, and no usable copy');
+      if (loaded.data && typeof loaded.data === 'object') {
+        const raw = loaded.data;
         this.data.party = Array.isArray(raw.party) ? raw.party.map(normalizeEntry) : [];
         this.data.queue = Array.isArray(raw.queue) ? raw.queue.map(normalizeEntry) : [];
         this.data.settings = { ...DEFAULT_SETTINGS, ...stripLegacySettings(raw.settings) };
