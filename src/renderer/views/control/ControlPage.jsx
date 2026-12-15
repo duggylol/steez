@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PageHeader, Panel, Button, Toggle, Pill, Empty, Modal, Icon, toast, useAction } from '../../ui.jsx';
 import { RuleEditor, KeyInput, Num } from './RuleEditor.jsx';
+import { BridgeCard } from './BridgeCard.jsx';
 import { fmt, newId, presets, ruleFromPreset, blankRule, triggerText, stepsText, triggerEmoji, programName } from './rules.js';
 import './control.css';
 
@@ -56,12 +57,18 @@ export default function ControlPage() {
       .then((s) => alive && setState(s))
       .catch((e) => alive && setLoadErr(e?.message || String(e)));
     const off = ctl.onStatus?.((s) => alive && s && setState(s));
-    loadProcesses();
     return () => {
       alive = false;
       if (typeof off === 'function') off();
     };
   }, []);
+
+  // The program list comes from wherever keys are pressed: reload it when that changes.
+  const target = state?.settings?.target === 'bridge' ? 'bridge' : 'this';
+  const linkedId = state?.bridge?.connected?.id || '';
+  useEffect(() => {
+    loadProcesses();
+  }, [target, linkedId]);
 
   const loadProcesses = () =>
     ctl
@@ -90,7 +97,9 @@ export default function ControlPage() {
       </>
     );
 
-  const { settings = {}, rules = [], status = {}, log = [], gifts = [] } = state;
+  const { settings = {}, rules = [], status = {}, log = [], gifts = [], bridge } = state;
+  const remote = target === 'bridge';
+  const linked = remote && status.helper === 'ready';
   const gameExe = settings.gameExe || '';
   const gameName = programName(gameExe, processes, gameTitle);
   const names = (exe) => programName(exe, processes, exe === gameExe ? gameTitle : '');
@@ -163,20 +172,41 @@ export default function ControlPage() {
     saveRules([...rules.slice(0, i + 1), copy, ...rules.slice(i + 1)], 'Rule duplicated');
   };
 
+  const bridgeCall = (fn, p, ok) =>
+    run(async () => {
+      if (typeof ctl[fn] !== 'function') throw new Error('Update Steez to link a game PC.');
+      const s = await ctl[fn](p.id);
+      if (s) setState(s);
+      return s;
+    }, ok);
+
   const enabledCount = rules.filter((r) => r.enabled).length;
   const needsGame = !gameExe && rules.some((r) => r.enabled && r.onlyInGame);
 
   return (
     <>
-      <PageHeader title="Computer Control" sub="Let your TikTok LIVE press keys, move the mouse and open or close programs on this PC — likes, gifts, follows and chat commands each trigger what you choose." />
+      <PageHeader title="Computer Control" sub="Let your TikTok LIVE press keys, move the mouse and open or close programs on your PC — likes, gifts, follows and chat commands each trigger what you choose." />
 
-      <Hero state={state} gameExe={gameExe} gameName={gameName} onArm={(armed) => saveSettings({ armed }, armed ? 'Armed — TikTok can now control your PC' : 'Off — nothing will be pressed')} onStop={stopAll} />
+      <Hero state={state} remote={remote} gameExe={gameExe} gameName={gameName} onArm={(armed) => saveSettings({ armed }, armed ? 'Armed — TikTok can now control your PC' : 'Off — nothing will be pressed')} onStop={stopAll} />
 
       {status.helper === 'error' && (
         <div className="banner bad">
           <div className="grow">
-            <b>The keyboard and mouse helper didn't start.</b> {status.helperError || 'Restart Steez and try again.'}
+            {remote ? (
+              <>
+                <b>Couldn't reach your game PC.</b> {status.helperError || 'Check that Steez Control Bridge is running on it.'}
+              </>
+            ) : (
+              <>
+                <b>The keyboard and mouse helper didn't start.</b> {status.helperError || 'Restart Steez and try again.'}
+              </>
+            )}
           </div>
+        </div>
+      )}
+      {settings.armed && remote && status.helper === 'waiting' && (
+        <div className="banner warn">
+          <div className="grow">Armed, but your game PC isn't connected yet — nothing gets pressed until it is. See “Where do you play?” below.</div>
         </div>
       )}
       {settings.armed && (needsGame || enabledCount === 0) && (
@@ -189,8 +219,19 @@ export default function ControlPage() {
         </div>
       )}
 
+      <BridgeCard
+        target={target}
+        bridge={bridge}
+        onTarget={(t) => saveSettings({ target: t }, t === 'bridge' ? 'Keys now go to your game PC' : 'Keys now go to this PC')}
+        onAllow={(p) => bridgeCall('bridgeAllow', p, `${p.name} connected`)}
+        onDeny={(p) => bridgeCall('bridgeDeny', p, `${p.name} denied`)}
+        onForget={(p) => bridgeCall('bridgeForget', p, `${p.name} forgotten`)}
+      />
+
       <div className="grid2">
         <GameCard
+          remote={remote}
+          linked={linked}
           gameExe={gameExe}
           gameName={gameName}
           foreground={status.foreground}
@@ -308,7 +349,7 @@ export default function ControlPage() {
 }
 
 // ─── Header: arm switch, live status, stop button ───────────
-function Hero({ state, gameExe, gameName, onArm, onStop }) {
+function Hero({ state, remote, gameExe, gameName, onArm, onStop }) {
   const { settings = {}, status = {} } = state;
   const armed = !!settings.armed;
   const tk = status.tiktok || 'idle';
@@ -331,8 +372,9 @@ function Hero({ state, gameExe, gameName, onArm, onStop }) {
         <div className="ctl-hero-line">{line}</div>
         <div className="ctl-hero-chips">
           {status.helper === 'starting' && <Pill tone="warn">Getting ready…</Pill>}
-          {status.helper === 'ready' && <Pill tone="good">Keyboard & mouse ready</Pill>}
-          {status.helper === 'error' && <Pill tone="bad">Helper not running</Pill>}
+          {status.helper === 'ready' && <Pill tone="good">{remote ? 'Game PC connected' : 'Keyboard & mouse ready'}</Pill>}
+          {status.helper === 'waiting' && <Pill tone="warn">Waiting for your game PC</Pill>}
+          {status.helper === 'error' && <Pill tone="bad">{remote ? "Can't reach game PC" : 'Helper not running'}</Pill>}
           {tk === 'live' ? (
             <Pill tone="live">LIVE</Pill>
           ) : (
@@ -367,11 +409,11 @@ function Hero({ state, gameExe, gameName, onArm, onStop }) {
 }
 
 // ─── Your game ──────────────────────────────────────────────
-function GameCard({ gameExe, gameName, foreground, processes, detectCd, onRefresh, onPick, onDetect }) {
+function GameCard({ remote, linked, gameExe, gameName, foreground, processes, detectCd, onRefresh, onPick, onDetect }) {
   const counting = detectCd?.id === 'game';
   const known = processes.some((p) => p.exe === gameExe);
   return (
-    <Panel title="Your game" className="ctl-card">
+    <Panel title={remote ? 'Your game on your game PC' : 'Your game'} className="ctl-card">
       <div className="ctl-game">
         <div className="ctl-game-icon">🎮</div>
         <div className="grow" style={{ minWidth: 0 }}>
@@ -383,7 +425,9 @@ function GameCard({ gameExe, gameName, foreground, processes, detectCd, onRefres
           ) : (
             <>
               <div className="ctl-game-name muted">No game picked</div>
-              <div className="faint small">Pick it from the list, or use Detect game.</div>
+              <div className="faint small">
+                {remote && !linked ? 'Connect your game PC first to see its programs.' : remote ? 'Pick it from the programs on your game PC, or use Detect game.' : 'Pick it from the list, or use Detect game.'}
+              </div>
             </>
           )}
         </div>
@@ -391,7 +435,7 @@ function GameCard({ gameExe, gameName, foreground, processes, detectCd, onRefres
       </div>
       <div className="row nowrap" style={{ marginTop: 14 }}>
         <select value={gameExe} onChange={(e) => onPick(e.target.value)} onFocus={onRefresh} style={{ flex: 1, minWidth: 0 }}>
-          <option value="">Choose a program with a window…</option>
+          <option value="">{remote ? 'Choose a program on your game PC…' : 'Choose a program with a window…'}</option>
           {gameExe && !known && <option value={gameExe}>{gameName} ({gameExe})</option>}
           {processes.map((p) => (
             <option key={p.exe} value={p.exe}>
@@ -400,13 +444,22 @@ function GameCard({ gameExe, gameName, foreground, processes, detectCd, onRefres
           ))}
         </select>
         <Button icon="refresh" className="icon" title="Refresh the list" onClick={onRefresh} />
-        <Button variant="primary" onClick={onDetect} disabled={counting} style={{ minWidth: 168 }}>
+        <Button variant="primary" onClick={onDetect} disabled={counting || (remote && !linked)} style={{ minWidth: 168 }}>
           {counting ? (detectCd.n > 0 ? `Click your game… ${detectCd.n}` : 'Looking…') : 'Detect game'}
         </Button>
       </div>
       <div className="help" style={{ marginTop: 10 }}>
-        <b>Detect game</b> gives you 5 seconds to click into your game, then picks whatever is in front. Rules marked “only in game” do nothing unless this
-        program is in front — so nothing gets pressed while you're in Discord or OBS.
+        {remote ? (
+          <>
+            <b>Detect game</b> gives you 5 seconds to click into your game on your game PC, then picks whatever is in front there. Rules marked “only in
+            game” do nothing unless this program is in front on your game PC.
+          </>
+        ) : (
+          <>
+            <b>Detect game</b> gives you 5 seconds to click into your game, then picks whatever is in front. Rules marked “only in game” do nothing unless
+            this program is in front — so nothing gets pressed while you're in Discord or OBS.
+          </>
+        )}
       </div>
       <div className="ctl-note warn" style={{ marginTop: 10, marginBottom: 0 }}>
         Some games' anti-cheat may block or flag simulated keys and clicks. Test each rule first, and check your game's rules.

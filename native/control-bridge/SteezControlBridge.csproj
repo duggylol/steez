@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- SteezControlBridge.exe: tray app for the GAME PC of a two-PC setup. Steez (stream PC) sends it
+       Computer Control commands (key presses, mouse, close/open programs) over the home network.
+       Published as one self-contained exe and zipped by `node scripts/build-chests.mjs`. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>SteezControlBridge</AssemblyName>
+    <RootNamespace>Steez.ControlBridge</RootNamespace>
+    <ApplicationIcon>bridge.ico</ApplicationIcon>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <Product>Steez Control Bridge</Product>
+    <Description>Presses keys on this PC for Steez's Computer Control (TikTok LIVE)</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Remove="System.Drawing" />
+    <EmbeddedResource Include="bridge.ico" LogicalName="bridge.ico" />
+  </ItemGroup>
+</Project>

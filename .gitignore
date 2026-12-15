@@ -12,6 +12,7 @@ resources/bin/win32-x64/ChestTracker.exe
 native/**/bin/
 native/**/obj/
 native/chest-tracker/out/
+native/control-bridge/out/
 
 # Cloudflare wrangler cache
 relay/.wrangler/

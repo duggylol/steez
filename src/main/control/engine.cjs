@@ -8,7 +8,7 @@
 // shortcut (stop) keep it in check. Rules run one at a time, in order.
 const { parseKeys, MOUSE } = require('./input.cjs');
 
-const DEFAULT_SETTINGS = { armed: false, gameExe: '', gameTitle: '', panicKey: 'Ctrl+Shift+End', maxPerMinute: 20 };
+const DEFAULT_SETTINGS = { armed: false, target: 'this', gameExe: '', gameTitle: '', panicKey: 'Ctrl+Shift+End', maxPerMinute: 20 };
 const TRIGGERS = ['likes', 'gift', 'coins', 'follow', 'share', 'subscribe', 'chat'];
 const STEP_TYPES = ['key', 'type', 'click', 'move', 'shake', 'scroll', 'wait', 'close', 'open'];
 const MAX_RULE_MS = 60000; // a rule never runs longer than this
@@ -71,6 +71,7 @@ function cleanSettings(s = {}, cur = DEFAULT_SETTINGS) {
   const n = { ...DEFAULT_SETTINGS, ...cur, ...s };
   return {
     armed: !!n.armed,
+    target: n.target === 'bridge' ? 'bridge' : 'this', // where keys are pressed: this PC, or the game PC (Steez Control Bridge)
     gameExe: EXE.test(n.gameExe || '') ? n.gameExe : '',
     gameTitle: str(n.gameTitle, 100),
     panicKey: str(n.panicKey, 40) || DEFAULT_SETTINGS.panicKey,

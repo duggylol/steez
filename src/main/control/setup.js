@@ -11,6 +11,7 @@ import { createStore } from '../store.js';
 const require = createRequire(import.meta.url);
 const { InputHelper } = require('./input.cjs');
 const { createControl } = require('./engine.cjs');
+const { createControlBridge } = require('./bridge.cjs');
 const LIKES_PAGE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'likes.html');
 
 /** Close a program by its .exe name, like Task Manager's End task (force) or a normal close. */
@@ -31,19 +32,50 @@ async function openTarget(target) {
 }
 
 export function setupComputerControl({ ipcMain, send, bot, userData, log = console, quitHooks = [] }) {
-  const input = new InputHelper({ log });
-  const store = createStore(userData, 'control', { settings: {}, rules: [], gifts: [] });
-  const control = createControl({
+  const local = new InputHelper({ log });
+  const store = createStore(userData, 'control', { settings: {}, rules: [], gifts: [], bridges: [] });
+  let control = null;
+  const fullState = () => ({ ...control.state(), bridge: bridge.info() });
+  const push = () => control && send('steez:control', fullState());
+  // Two-PC setups: the game PC runs Steez Control Bridge and the keys are pressed there.
+  const bridge = createControlBridge({
+    store,
+    log,
+    onChange: push,
+    onPanic: () => control?.stop(),
+    panicKey: () => store.data.settings?.panicKey || 'Ctrl+Shift+End',
+  });
+  const onBridge = () => store.data.settings?.target === 'bridge';
+  const pick = () => (onBridge() ? bridge.input : local);
+  const input = {
+    get status() {
+      return pick().status;
+    },
+    get error() {
+      return pick().error;
+    },
+    start: () => pick().start(),
+    keyDown: (k) => pick().keyDown(k),
+    keyUp: (k) => pick().keyUp(k),
+    typeText: (t) => pick().typeText(t),
+    mouse: (...a) => pick().mouse(...a),
+    foreground: () => pick().foreground(),
+    processes: () => pick().processes(),
+  };
+  control = createControl({
     store,
     input,
-    closeProgram,
-    openTarget,
+    closeProgram: (exe, force) => (onBridge() ? bridge.input.closeProgram(exe, force) : closeProgram(exe, force)),
+    openTarget: (t) => (onBridge() ? bridge.input.openTarget(t) : openTarget(t)),
     log,
-    onChange: (state) => send('steez:control', state),
+    onChange: push,
   });
-  input.on('status', () => send('steez:control', control.state()));
-  // Only start the helper when it can be needed (rules exist, or the page asks).
-  if (store.data.rules.length) input.start();
+  local.on('status', push);
+  // The network listener for the game PC only runs when "Another PC" is chosen.
+  const syncBridge = () => (onBridge() ? bridge.start() : bridge.stop());
+  syncBridge();
+  // Only start the same-PC helper when it can be needed (rules exist, or the page asks).
+  if (store.data.rules.length && !onBridge()) local.start();
 
   // TikTok LIVE events (queueup/index.cjs puts them on the bot's event bus).
   bot.on('tiktok:gift', (g) => control.handle({ type: 'gift', ...g }));
@@ -62,6 +94,7 @@ export function setupComputerControl({ ipcMain, send, bot, userData, log = conso
   let panic = '';
   function registerPanic() {
     const key = control.state().settings.panicKey;
+    bridge.setPanicKey(key);
     if (key === panic) return;
     if (panic) globalShortcut.unregister(panic);
     panic = '';
@@ -80,16 +113,20 @@ export function setupComputerControl({ ipcMain, send, bot, userData, log = conso
   };
   ipcMain.handle('steez:control:get', () => {
     input.start();
-    return control.state();
+    return fullState();
   });
   ipcMain.handle('steez:control:save', (_e, patch) => {
     const s = control.save(patch || {});
     registerPanic();
+    syncBridge();
     if (s.rules.length || s.settings.armed) input.start();
-    return s;
+    return fullState();
   });
   ipcMain.handle('steez:control:test', (_e, steps) => withHelper(() => control.test(steps)));
-  ipcMain.handle('steez:control:stop', () => control.stop());
+  ipcMain.handle('steez:control:stop', async () => (await control.stop(), fullState()));
+  ipcMain.handle('steez:control:bridgeAllow', (_e, id) => (bridge.allow(id), fullState()));
+  ipcMain.handle('steez:control:bridgeDeny', (_e, id) => (bridge.deny(id), fullState()));
+  ipcMain.handle('steez:control:bridgeForget', (_e, id) => (bridge.forget(id), fullState()));
   ipcMain.handle('steez:control:processes', () => withHelper(() => input.processes()));
   ipcMain.handle('steez:control:detectGame', () => withHelper(async () => {
     await new Promise((r) => setTimeout(r, 5000));
@@ -102,7 +139,8 @@ export function setupComputerControl({ ipcMain, send, bot, userData, log = conso
     } catch {
       /* ignore */
     }
-    input.close();
+    local.close();
+    bridge.stop();
   });
   /** The like-goal text overlay (OBS / TikTok LIVE Studio). Called once the local server exists. */
   function mount(router) {

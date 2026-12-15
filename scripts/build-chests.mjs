@@ -66,3 +66,27 @@ else {
   fs.rmSync(stage, { recursive: true, force: true });
   console.log('Built ' + path.relative(root, zip));
 }
+
+// Computer Control's game PC bridge (two-PC setups), zipped with its README
+{
+  const csrc = path.join(root, 'native', 'control-bridge');
+  const czip = path.join(csrc, 'out', 'SteezControlBridge.zip');
+  if (!force && fs.existsSync(czip) && fs.statSync(czip).mtimeMs > newest(csrc)) console.log('SteezControlBridge.zip is up to date.');
+  else {
+    const tmp = path.join(csrc, 'bin', 'publish');
+    publish(path.join(csrc, 'SteezControlBridge.csproj'), tmp);
+    const stage = path.join(csrc, 'out', 'stage');
+    fs.rmSync(stage, { recursive: true, force: true });
+    fs.mkdirSync(stage, { recursive: true });
+    fs.copyFileSync(path.join(tmp, 'SteezControlBridge.exe'), path.join(stage, 'SteezControlBridge.exe'));
+    fs.copyFileSync(path.join(csrc, 'README.txt'), path.join(stage, 'README.txt'));
+    fs.rmSync(czip, { force: true });
+    const r = spawnSync('powershell', ['-NoProfile', '-Command', `Compress-Archive -Path '${stage}\\*' -DestinationPath '${czip}' -CompressionLevel Optimal`], { stdio: 'inherit' });
+    if (r.status !== 0 || !fs.existsSync(czip)) {
+      console.error('Could not make SteezControlBridge.zip');
+      process.exit(1);
+    }
+    fs.rmSync(stage, { recursive: true, force: true });
+    console.log('Built ' + path.relative(root, czip));
+  }
+}

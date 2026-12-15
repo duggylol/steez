@@ -67,6 +67,9 @@ contextBridge.exposeInMainWorld('steez', {
     stop: () => ipcRenderer.invoke('steez:control:stop'),
     processes: () => ipcRenderer.invoke('steez:control:processes'),
     detectGame: () => ipcRenderer.invoke('steez:control:detectGame'),
+    bridgeAllow: (id) => ipcRenderer.invoke('steez:control:bridgeAllow', id),
+    bridgeDeny: (id) => ipcRenderer.invoke('steez:control:bridgeDeny', id),
+    bridgeForget: (id) => ipcRenderer.invoke('steez:control:bridgeForget', id),
     onStatus: listen('steez:control'),
   },
   backups: {
