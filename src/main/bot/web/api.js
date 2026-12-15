@@ -206,6 +206,8 @@ export function createBotRouter({ key, openUrl }) {
   r.post('/dockapi/chat/refresh', dock(() => bot.runAction('chatfeed:refresh')));
   r.post('/dockapi/chat/mod', dock((b) => bot.runAction('chatfeed:mod', b)));
   r.post('/dockapi/chat/say', dock((b) => bot.runAction('chatfeed:say', b)));
+  r.post('/dockapi/chat/user', dock((b) => bot.runAction('chatfeed:user', b)));
+  r.post('/dockapi/chat/note', dock((b) => bot.runAction('chatfeed:note', b)));
 
   // ─── Private (Steez window only) ───────────────────────────
   r.use('/api', (req, res, next) => {

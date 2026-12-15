@@ -77,3 +77,17 @@ test('chatting from the dock explains what is wrong before anything reaches Twit
   const noKey = await fetch(`http://${base}/dockapi/chat/say`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"text":"hi"}' });
   assert.equal(noKey.status, 401);
 });
+
+test('the viewer card and its comments work through the dock key only', async () => {
+  const post = (p, body, key = chatDockKey()) => fetch(`http://${base}/dockapi/chat/${p}`, { method: 'POST', headers: { 'x-dock-key': key, 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => [r.status, await r.json()]);
+  feed.push({ id: 'x9', kind: 'chat', cat: 'chat', user: { login: 'dockfan', display: 'DockFan', badges: [] }, text: 'hi from the dock', emotes: [] });
+  const [st, j] = await post('user', { login: 'dockfan' });
+  assert.equal(st, 200);
+  assert.equal(j.result.display, 'DockFan');
+  assert.ok(j.result.messages.list.some((m) => m.text === 'hi from the dock'));
+  const [st2, j2] = await post('note', { login: 'dockfan', text: 'nice person' });
+  assert.equal(st2, 200);
+  assert.equal(j2.result[0].text, 'nice person');
+  assert.equal((await post('user', { login: 'dockfan' }, 'nope'))[0], 401);
+  assert.equal((await post('note', { login: 'dockfan', text: 'x' }, 'nope'))[0], 401);
+});

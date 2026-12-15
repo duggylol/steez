@@ -4,8 +4,10 @@
 import '@fontsource-variable/inter';
 import './twitchChat.css';
 import { api, onBot, connectBotSocket } from '../../lib/bot.js';
+import { createUserCards } from './userCard.js';
 
 const KEY = 'steez.twitchChat.v1';
+const WATCH_KEY = 'steez.twitchChat.watch.v1'; // viewers whose lines get a highlight (bell on the viewer card)
 const MAX_LINES = 250;
 export const CATS = [
   ['chat', 'Chat', 'Everyday chat messages'],
@@ -66,6 +68,12 @@ const SVG = {
   mega: 'M4 10v4h3l6 4V6L7 10zM17 9a4 4 0 0 1 0 6',
   obs: 'M4 5h16v14H4zM4 9h16M15 9v10',
   auto: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  bell: 'M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0',
+  twitch: 'M4 3h17v11l-5 5h-4l-3 3H6v-3H3V7zM11 7.5v5M16 7.5v5',
+  cake: 'M20 21v-8a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8M4 16s.5-1 2-1 2.5 2 4 2 2.5-2 4-2 2.5 2 4 2 2-1 2-1M2 21h20M7 8v3M12 8v3M17 8v3M7 4h.01M12 4h.01M17 4h.01',
+  hammer: 'm15 12-8.5 8.5a2.12 2.12 0 0 1-3-3L12 9M17.64 15 22 10.64M20.91 11.7l-1.25-1.25c-.6-.6-.93-1.4-.93-2.25v-.86L16.01 4.6a5.56 5.56 0 0 0-3.94-1.64H9l.92.82A6.18 6.18 0 0 1 12 8.4v1.56l2 2h2.47l2.26 1.91',
+  warn: 'M12 7v6M12 17h.01M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z',
+  unban: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5',
 };
 const icon = (name) => {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -80,14 +88,63 @@ const icon = (name) => {
   s.append(p);
   return s;
 };
+// A thrown error in a click handler shows in the page (status bar or card) instead of breaking it.
+let reportError = (e) => console.error(e);
+let reportNote = () => {};
+const guard = (fn) => (ev) => {
+  try {
+    const r = fn(ev);
+    if (r && typeof r.catch === 'function') r.catch((e) => reportError(e));
+  } catch (e) {
+    reportError(e);
+  }
+};
 const btn = (ic, title, onclick, cls = 'tc-btn ic') => {
   const b = el('button', cls);
   b.type = 'button';
   b.title = title;
   if (ic) b.append(icon(ic));
-  b.addEventListener('click', onclick);
+  b.addEventListener('click', guard(onclick));
   return b;
 };
+
+/** Copy text without browser dialogs: execCommand first (works in OBS docks), then the clipboard APIs. */
+export async function copyText(text) {
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+    document.body.append(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    if (ok) return true;
+  } catch {
+    /* try the next way */
+  }
+  try {
+    if (window.steez?.copy) {
+      await window.steez.copy(text);
+      return true;
+    }
+  } catch {
+    /* try the next way */
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+// Links: Steez opens them in the browser; in an OBS dock (no window.steez) they're copied instead,
+// because OBS may block or mishandle new windows.
+let dockMode = false;
+function openLink(href) {
+  if (!dockMode && window.steez?.open) return window.steez.open(href);
+  copyText(href).then((ok) => reportNote(ok ? 'Link copied' : `Couldn’t copy the link: ${href}`, !ok));
+}
 
 // Twitch's default name colours, and a lift for colours too dark to read on the dark theme.
 const DEFAULT_COLORS = ['#FF0000', '#0000FF', '#008000', '#B22222', '#FF7F50', '#9ACD32', '#FF4500', '#2E8B57', '#DAA520', '#D2691E', '#5F9EA0', '#1E90FF', '#FF69B4', '#8A2BE2', '#00FF7F'];
@@ -183,12 +240,17 @@ export function renderBody(text, ranges, emotes, me) {
         a.href = /^https?:/i.test(w) ? w : `https://${w}`;
         a.addEventListener('click', (ev) => {
           ev.preventDefault();
-          if (window.steez?.open) window.steez.open(a.href);
-          else window.open(a.href, '_blank', 'noopener'); // OBS dock
+          ev.stopPropagation();
+          try {
+            openLink(a.href);
+          } catch (e) {
+            reportError(e);
+          }
         });
         frag.append(a);
       } else if (w[0] === '@' && w.length > 1) {
         const s = el('span', 'tc-mention', w);
+        s.dataset.login = w.slice(1).replace(/[^\w]/g, '').toLowerCase();
         if (me && w.slice(1).replace(/[^\w]/g, '').toLowerCase() === me) s.classList.add('tc-me');
         frag.append(s);
       } else frag.append(w);
@@ -203,6 +265,8 @@ function appTransport() {
     recent: () => api.action('chatfeed:recent'),
     refresh: () => api.action('chatfeed:refresh'),
     mod: (a) => api.action('chatfeed:mod', a),
+    user: (a) => api.action('chatfeed:user', a),
+    note: (a) => api.action('chatfeed:note', a),
     say: (text) => api.action('chatfeed:say', { text }),
     listen(h) {
       connectBotSocket();
@@ -222,6 +286,8 @@ function dockTransport(key) {
     recent: () => call('GET', 'recent'),
     refresh: () => call('POST', 'refresh', {}),
     mod: (a) => call('POST', 'mod', a),
+    user: (a) => call('POST', 'user', a),
+    note: (a) => call('POST', 'note', a),
     say: (text) => call('POST', 'say', { text }),
     listen(h) {
       let ws = null;
@@ -272,6 +338,23 @@ export function mountTwitchChat(root, { popout = false, dock = null } = {}) {
 
   const shell = el('div', `tc-root${popout ? ' popout' : ''}`);
   const status = el('span', 'st', 'Connecting…');
+  /** Show a problem in the status bar for a few seconds, then put the normal text back. */
+  let statusTimer = null;
+  let statusBefore = null;
+  function flashStatus(msg, isError = true) {
+    if (statusTimer) clearTimeout(statusTimer);
+    else statusBefore = status.textContent;
+    status.textContent = (isError ? '⚠ ' : '✓ ') + msg;
+    status.classList.toggle('err', isError);
+    statusTimer = setTimeout(() => {
+      status.textContent = statusBefore;
+      status.classList.remove('err');
+      statusTimer = null;
+    }, 6000);
+  }
+  dockMode = !!dock;
+  reportError = (e) => flashStatus(e?.message || 'Something went wrong there.');
+  reportNote = (msg, isError) => flashStatus(msg, !!isError);
   const panesEl = el('div', 'tc-panes');
   const DIRS = { auto: 'Layout: automatic (side by side when there is room). Click for side by side', cols: 'Layout: side by side. Click for stacked', rows: 'Layout: stacked. Click for automatic' };
   const dirBtn = btn(null, DIRS.auto, () => setLayout({ dir: { auto: 'cols', cols: 'rows', rows: 'auto' }[layout.dir] || 'auto' }));
@@ -305,6 +388,55 @@ export function mountTwitchChat(root, { popout = false, dock = null } = {}) {
   shell.append(bar, panesEl, box.el);
   root.replaceChildren(shell);
 
+  // ─── Viewer cards: click a name or an @mention ──
+  const watching = new Set(loadWatch());
+  function loadWatch() {
+    try {
+      const l = JSON.parse(localStorage.getItem(WATCH_KEY) || '[]');
+      return Array.isArray(l) ? l.filter((x) => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  }
+  const cards = createUserCards({
+    el,
+    icon,
+    guard,
+    renderBody,
+    nameColor,
+    badgeImgs: (u) => badgeImgs(u),
+    emotes: () => assets.emotes,
+    me: () => me(),
+    T,
+    dock: !!dock,
+    copyText,
+    root: shell,
+    watching: {
+      has: (login) => watching.has(login),
+      toggle(login) {
+        if (watching.has(login)) watching.delete(login);
+        else watching.add(login);
+        try {
+          localStorage.setItem(WATCH_KEY, JSON.stringify([...watching]));
+        } catch {
+          /* ignore */
+        }
+        build();
+      },
+    },
+  });
+  offs.push(() => cards.close());
+  shell.addEventListener(
+    'click',
+    guard((e) => {
+      const n = e.target.closest?.('.tc-name[data-login], .tc-mention[data-login]');
+      if (!n || !n.dataset.login) return;
+      e.stopPropagation();
+      const known = n.classList.contains('tc-name') ? n._tcUser : [...items].reverse().find((it) => it.user?.login === n.dataset.login)?.user;
+      cards.show({ login: n.dataset.login, id: known?.id || '', display: known?.display || '', color: known?.color || '', badges: known?.badges || [] }, { x: e.clientX, y: e.clientY });
+    }),
+  );
+
   function loadLayout() {
     try {
       const l = JSON.parse(localStorage.getItem(KEY) || 'null');
@@ -329,6 +461,11 @@ export function mountTwitchChat(root, { popout = false, dock = null } = {}) {
   }
   // The main window and the pop-out share the layout: a change in one shows in the other.
   const onStorage = (e) => {
+    if (e.key === WATCH_KEY) {
+      watching.clear();
+      loadWatch().forEach((l) => watching.add(l));
+      return build();
+    }
     if (e.key !== KEY) return;
     layout = loadLayout();
     build();
@@ -418,7 +555,7 @@ export function mountTwitchChat(root, { popout = false, dock = null } = {}) {
       update();
       input.focus();
     }
-    go.addEventListener('click', send);
+    go.addEventListener('click', guard(send));
     const chattingAs = () => (assets.channel ? `Chatting as ${assets.channel.login}` : '');
     update();
     return { el: wrap, refresh: () => (as.textContent = wrap.classList.contains('err') ? as.textContent : chattingAs()) };
@@ -456,6 +593,7 @@ export function mountTwitchChat(root, { popout = false, dock = null } = {}) {
       if (item.deleted) ln.classList.add('tc-del');
       if (item.mention) ln.classList.add('tc-mentioned');
       if (item.self) ln.classList.add('tc-self');
+      if (u?.login && watching.has(u.login)) ln.classList.add('tc-watch');
       if (item.first) {
         ln.classList.add('tc-first');
         ln.append(el('span', 'tc-tag', 'First-time chat'));
@@ -474,6 +612,10 @@ export function mountTwitchChat(root, { popout = false, dock = null } = {}) {
     ln.append(...badgeImgs(u));
     const name = el('span', 'tc-name', u.display || u.login);
     name.style.color = nameColor(u.login, u.color);
+    if (u.login) {
+      name.dataset.login = u.login;
+      name._tcUser = u;
+    }
     ln.append(name);
     if (!item.action) ln.append(el('span', 'tc-colon', ':'));
     else ln.append(' ');
@@ -512,8 +654,17 @@ export function mountTwitchChat(root, { popout = false, dock = null } = {}) {
     const box = el('span', 'tc-mod');
     const act = (a, extra) => (ev) => {
       ev.stopPropagation();
-      if (a === 'ban' && !confirm(`Ban ${item.user.display} from the channel?`)) return;
-      T.mod({ act: a, id: item.id, login: item.user.login, userId: item.user.id, ...extra }).catch(() => {});
+      // Ban asks for a second click on the same button (no confirm(): OBS docks can't show it).
+      if (a === 'ban') {
+        const b = ev.currentTarget;
+        if (!b.classList.contains('armed')) {
+          b.classList.add('armed');
+          b.title = `Click again to ban ${item.user.display}`;
+          setTimeout(() => (b.classList.remove('armed'), (b.title = 'Ban user')), 3000);
+          return;
+        }
+      }
+      T.mod({ act: a, id: item.id, login: item.user.login, userId: item.user.id, ...extra }).catch((e) => flashStatus(e?.message || 'That didn’t work.'));
     };
     box.append(btn('trash', 'Delete message', act('delete'), ''), btn('clock', 'Timeout 10 minutes', act('timeout', { seconds: 600 }), ''), btn('ban', 'Ban user', act('ban'), ''));
     return box;
@@ -586,9 +737,9 @@ export function mountTwitchChat(root, { popout = false, dock = null } = {}) {
     const empty = el('div', 'tc-empty', emptyText(cfg));
     list.append(empty);
     const paused = el('button', 'tc-paused hidden', 'Chat paused due to scroll');
-    paused.addEventListener('click', () => {
+    paused.addEventListener('click', guard(() => {
       list.scrollTop = list.scrollHeight;
-    });
+    }));
     list.addEventListener(
       'scroll',
       () => {
@@ -674,11 +825,11 @@ export function mountTwitchChat(root, { popout = false, dock = null } = {}) {
     });
     const row = el('div', 'row');
     const done = el('button', 'tc-btn primary', 'Done');
-    done.addEventListener('click', () => {
+    done.addEventListener('click', guard(() => {
       const cats = boxes.filter((b) => b.checked).map((b) => b.value);
       const panesNext = layout.panes.map((p) => (p === pane.cfg ? { ...p, title: title.value.trim() || 'Chat', cats: cats.length ? cats : ['chat'] } : p));
       setLayout({ panes: panesNext });
-    });
+    }));
     row.append(done);
     pop.append(row);
     pane.el.append(pop);
@@ -694,18 +845,18 @@ export function mountTwitchChat(root, { popout = false, dock = null } = {}) {
     font.min = '11';
     font.max = '20';
     font.value = String(layout.font);
-    font.addEventListener('input', () => setLayout({ font: Number(font.value) }, false));
+    font.addEventListener('input', guard(() => setLayout({ font: Number(font.value) }, false)));
     const ck = (key, label) => {
       const lab = el('label', 'ck');
       const cb = el('input');
       cb.type = 'checkbox';
       cb.checked = !!layout[key];
-      cb.addEventListener('change', () => setLayout({ [key]: cb.checked }));
+      cb.addEventListener('change', guard(() => setLayout({ [key]: cb.checked })));
       lab.append(cb, label);
       return lab;
     };
     const reset = el('button', 'tc-btn', 'Reset layout');
-    reset.addEventListener('click', () => setLayout(structuredClone(DEFAULT_LAYOUT)));
+    reset.addEventListener('click', guard(() => setLayout(structuredClone(DEFAULT_LAYOUT))));
     const row = el('div', 'row');
     row.append(reset);
     pop.append(el('div', 'h', 'Text size'), font, ck('timestamps', 'Show timestamps'), ck('modIcons', 'Mod buttons on hover (delete, timeout, ban)'), ck('chatBox', 'Show the chat box'), row);
@@ -774,7 +925,11 @@ export function mountTwitchChat(root, { popout = false, dock = null } = {}) {
       if (it.kind !== 'chat') continue;
       if ((id && it.id === id) || (login && it.user.login === login)) {
         it.deleted = true;
-        for (const node of byId.get(it.id) || []) node.replaceWith(track(it, render(it)));
+        // Take the old nodes out of byId first: track() adds the new ones to it, and walking the
+        // same list while it grows never ended (every delete, timeout or ban froze the chat/dock).
+        const old = byId.get(it.id) || [];
+        byId.delete(it.id);
+        for (const node of old) node.replaceWith(track(it, render(it)));
       }
     }
     void all; // a full clear keeps the lines and shows the notice, like Twitch does for mods
@@ -803,12 +958,31 @@ export function mountTwitchChat(root, { popout = false, dock = null } = {}) {
     const renew = el('button', 'tc-btn', 'New link');
     const show = (r) => (url.value = r.url);
     api.action('chatfeed:dock').then(show).catch(() => {});
-    copy.addEventListener('click', () => {
-      (window.steez?.copy ? window.steez.copy(url.value) : navigator.clipboard.writeText(url.value)).then(() => (copy.textContent = 'Copied ✓'));
-    });
-    renew.addEventListener('click', () => {
-      if (confirm('Make a new dock link? The old link stops working, so you will need to paste the new one into OBS.')) api.action('chatfeed:dock', { renew: true }).then(show);
-    });
+    copy.addEventListener(
+      'click',
+      guard(async () => (copy.textContent = (await copyText(url.value)) ? 'Copied ✓' : 'Select the link and copy it')),
+    );
+    // A new link breaks the old one in OBS: a second click on the same button confirms (no confirm()).
+    let renewTimer = 0;
+    renew.title = 'The old link stops working, so you will need to paste the new one into OBS';
+    renew.addEventListener(
+      'click',
+      guard(async () => {
+        if (!renew.classList.contains('armed')) {
+          renew.classList.add('armed');
+          renew.textContent = 'Click again: old link stops working';
+          renewTimer = setTimeout(() => {
+            renew.classList.remove('armed');
+            renew.textContent = 'New link';
+          }, 4000);
+          return;
+        }
+        clearTimeout(renewTimer);
+        renew.classList.remove('armed');
+        renew.textContent = 'New link';
+        show(await api.action('chatfeed:dock', { renew: true }));
+      }),
+    );
     const steps = el('div', null);
     steps.style.cssText = 'color:var(--tc-muted);line-height:1.55';
     steps.append('In OBS: ', el('b', null, 'Docks → Custom Browser Docks'), ', type a name (like "Chat"), paste the link as the URL, then Apply. The dock is a window you can snap anywhere in OBS. It uses the same pane layout options and works while Steez is running.');

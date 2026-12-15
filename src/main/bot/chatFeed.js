@@ -11,6 +11,8 @@ import { helix } from './twitch/helix.js';
 import { getAccount, onAuthChange } from './twitch/auth.js';
 import { TwitchIRC } from './twitch/irc.js';
 import { normLogin } from './util.js';
+import * as native from './twitch/native.js';
+import { createUserCard, recordMod } from './chatUserCard.js';
 
 const KEEP = 400;
 
@@ -82,6 +84,8 @@ export function createChatFeed(bot) {
     return { botLogins, prefix: bot.prefix || '!', me: (b?.login || '').toLowerCase() };
   };
 
+  const card = createUserCard({ recent, bot, demo: DEMO ? { id: DEMO[1], login: DEMO[2] } : null });
+
   function push(item) {
     item.n = ++seq;
     item.t ||= Date.now();
@@ -104,6 +108,9 @@ export function createChatFeed(bot) {
     }
     const badges = parseBadges(tags.badges);
     const user = { login, display: tags['display-name'] || login, color: tags.color || '', id: tags['user-id'] || '', badges };
+    // how many months they've been subscribed (badge-info "subscriber/14"), for the viewer card
+    const months = Number(parseBadges(tags['badge-info']).find(([s]) => s === 'subscriber' || s === 'founder')?.[1]) || 0;
+    if (months) user.months = months;
     const bits = Number(tags.bits) || 0;
     let cat = classify({ login, text, badges, isMod: tags.mod === '1' }, c);
     if (bits) cat = 'event';
@@ -189,6 +196,7 @@ export function createChatFeed(bot) {
     if (login) for (const m of recent) if (m.user?.login === login && m.kind === 'chat') m.deleted = true;
     const secs = Number(tags['ban-duration']) || 0;
     broadcast('chatfeed:del', { login, all: !login }, { dashboardOnly: true });
+    if (login && !secs) card.setBanned(login, true);
     if (login) systemEvent(secs ? 'timeout' : 'ban', login, login, secs ? `${login} has been timed out for ${fmtSecs(secs)}.` : `${login} has been permanently banned.`);
     else systemEvent('clear', '', '', 'Chat was cleared by a moderator.');
   });
@@ -377,15 +385,60 @@ export function createChatFeed(bot) {
   bot.action('chatfeed:recent', async () => ({ items: recent.slice(-KEEP), assets: assets.at ? assets : await reload() }));
   bot.action('chatfeed:refresh', () => reload());
   bot.action('chatfeed:dock', ({ renew } = {}) => (renew && chatDockKey(true), { url: chatDockUrl() }));
-  bot.action('chatfeed:mod', async ({ act, id, login, userId, seconds }) => {
+  // ─── Moderation from the chat page and the viewer card ──────────────
+  // Delete, timeout and ban go through the bot's usual path (the bot account as a mod); when Twitch
+  // refuses that, Steez tries again as the streamer. Unban and warn are done as the streamer.
+  const NO = 'Twitch didn’t allow that. Reconnect "Your channel" in Settings, and make sure the bot account is a mod.';
+  const asStreamer = async (fn) => {
+    if (!getAccount('broadcaster')?.userId) throw new Error('Connect your Twitch channel in Settings first.');
+    try {
+      await fn();
+      return true;
+    } catch (e) {
+      throw new Error(e?.message || NO);
+    }
+  };
+  const fmtShort = (s) => (s % 86400 === 0 ? `${s / 86400}d` : s % 3600 === 0 ? `${s / 3600}h` : s % 60 === 0 ? `${s / 60}m` : `${s}s`);
+  bot.action('chatfeed:mod', async ({ act, id, login, userId, seconds, reason }) => {
     const user = { login: normLogin(login), id: userId || undefined };
-    if (act === 'delete') return bot.deleteMessage(String(id));
-    if (act === 'timeout') return bot.timeout(user, Number(seconds) || 600, 'Timed out from Steez');
-    if (act === 'ban') return bot.ban(user, 'Banned from Steez');
-    throw new Error('Unknown moderation action');
+    const why = String(reason || '').trim().slice(0, 500);
+    const display = [...recent].reverse().find((m) => m.user?.login === user.login)?.user?.display || user.login;
+    const secs = Math.max(1, Math.min(1209600, Math.round(Number(seconds) || 600)));
+    let ok;
+    let entry = null;
+    if (act === 'delete') {
+      ok = await bot.deleteMessage(String(id));
+      if (ok === false && id) ok = await asStreamer(() => native.deleteChat(String(id)));
+      const msg = recent.find((m) => m.id === id);
+      entry = { type: 'delete', action: 'delete', message: msg?.text?.slice(0, 300) || '' };
+    } else if (act === 'timeout') {
+      ok = await bot.timeout(user, secs, why || 'Timed out from Steez');
+      if (ok === false) ok = await asStreamer(() => native.ban(user.login, { seconds: secs, reason: why || 'Timed out from Steez' }));
+      entry = { type: 'timeout', action: `timeout ${secs}s`, seconds: secs, reason: why || `Timeout ${fmtShort(secs)}` };
+    } else if (act === 'ban') {
+      ok = await bot.ban(user, why || 'Banned from Steez');
+      if (ok === false) ok = await asStreamer(() => native.ban(user.login, { reason: why || 'Banned from Steez' }));
+      entry = { type: 'ban', action: 'ban', reason: why };
+      if (ok) card.setBanned(user.login, true);
+    } else if (act === 'unban') {
+      ok = await asStreamer(() => native.unban(user.login));
+      entry = { type: 'unban', action: 'unban' };
+      card.setBanned(user.login, false);
+    } else if (act === 'warn') {
+      if (!why) throw new Error('A warning needs a reason.');
+      ok = await asStreamer(() => native.warn(user.login, why));
+      entry = { type: 'warn', action: 'warn', reason: why };
+    } else throw new Error('Unknown moderation action');
+    // Twitch said no (not a mod, missing permission…): tell the page instead of failing silently.
+    if (ok === false) throw new Error(NO);
+    if (entry && user.login) recordMod({ user: display, login: user.login, filter: 'Twitch Chat', by: 'You (Twitch Chat)', ...entry });
+    return ok;
   });
+  // The viewer card: who they are, their messages, mod history and notes.
+  bot.action('chatfeed:user', (a) => card.info(a || {}));
+  bot.action('chatfeed:note', (a) => card.note(a || {}));
   if (DEMO) import('./chatDemo.js').then(({ startChatDemo }) => startChatDemo(bot, DEMO[2], () => Object.keys(assets.emotes).slice(0, 300)));
-  return { recent, reload, push };
+  return { recent, reload, push, card };
 }
 
 function fmtSecs(s) {

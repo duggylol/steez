@@ -104,3 +104,50 @@ test("Steez's own lines show up as bot lines, and new views get the backlog", as
   assert.ok(r.items.length >= 15);
   assert.ok(r.items.every((it, i) => !i || it.n > r.items[i - 1].n));
 });
+
+test('viewer card: profile from chat, sub months, messages, notes and mod history', async () => {
+  say('cardfan', 'first line', { badges: 'subscriber/12', 'badge-info': 'subscriber/14', color: '#00FF7F', 'user-id': '777', 'display-name': 'CardFan' });
+  say('cardfan', 'second line', { badges: 'subscriber/12', 'badge-info': 'subscriber/14', color: '#00FF7F', 'user-id': '777', 'display-name': 'CardFan' });
+  const c = await actions.get('chatfeed:user')({ login: '@CardFan' });
+  assert.equal(c.login, 'cardfan');
+  assert.equal(c.display, 'CardFan');
+  assert.equal(c.id, '777');
+  assert.equal(c.color, '#00FF7F');
+  assert.deepEqual(c.badges, [['subscriber', '12']]);
+  assert.equal(c.sub.months, 14);
+  assert.equal(c.isBroadcaster, false);
+  assert.deepEqual(c.messages.list.map((m) => m.text), ['first line', 'second line']);
+  assert.equal(c.messages.count, 2);
+  assert.equal(c.createdAt, null); // no Twitch lookups without a connected channel: rows are left out, nothing throws
+  assert.equal(c.follow, undefined);
+  assert.equal((await actions.get('chatfeed:user')({ login: 'streamer' })).isBroadcaster, true);
+  await assert.rejects(actions.get('chatfeed:user')({ login: 'bad name!' }), /Twitch name/);
+
+  // comments
+  const notes = await actions.get('chatfeed:note')({ login: 'cardfan', text: '  plays   minecraft with us ' });
+  assert.equal(notes.length, 1);
+  assert.equal(notes[0].text, 'plays minecraft with us');
+  assert.equal((await actions.get('chatfeed:user')({ login: 'cardfan' })).notes.length, 1);
+  assert.deepEqual(await actions.get('chatfeed:note')({ login: 'cardfan', del: notes[0].id }), []);
+  assert.throws(() => actions.get('chatfeed:note')({ login: 'cardfan', text: '   ' }), /Type a note/);
+
+  // moderation from the chat UI lands in the mod log with a type, and on the card
+  bot.timeout = async () => true;
+  bot.ban = async () => true;
+  bot.deleteMessage = async () => true;
+  await actions.get('chatfeed:mod')({ act: 'timeout', login: 'cardfan', userId: '777', seconds: 600 });
+  await actions.get('chatfeed:mod')({ act: 'ban', login: 'cardfan', userId: '777' });
+  db.modlog.unshift({ t: Date.now(), user: 'CardFan', login: 'cardfan', filter: 'links', action: 'timeout 10s', reason: 'Link' }); // a spam filter's entry
+  const after = await actions.get('chatfeed:user')({ login: 'cardfan' });
+  assert.equal(after.timeouts.length, 2);
+  assert.equal(after.bans.length, 1);
+  assert.equal(after.banned, true); // learned from our own ban, so the card offers Unban
+  assert.equal(db.modlog.find((e) => e.type === 'ban').filter, 'Twitch Chat');
+  // unban and warn are done as the streamer: without a channel they explain why instead of failing silently
+  await assert.rejects(actions.get('chatfeed:mod')({ act: 'unban', login: 'cardfan' }), /Connect your Twitch channel/);
+  await assert.rejects(actions.get('chatfeed:mod')({ act: 'warn', login: 'cardfan' }), /needs a reason/);
+  await assert.rejects(actions.get('chatfeed:mod')({ act: 'warn', login: 'cardfan', reason: 'be nice' }), /Connect your Twitch channel/);
+  // when the bot account is refused, Steez tries as the streamer and passes on that reason
+  bot.timeout = async () => false;
+  await assert.rejects(actions.get('chatfeed:mod')({ act: 'timeout', login: 'cardfan', seconds: 60 }), /Connect your Twitch channel/);
+});
