@@ -1,0 +1,89 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>Like goal</title>
+<style>
+  /* Like goal text for OBS or TikTok LIVE Studio (Link source). Transparent background.
+     Link options: ?text=  ?done=  ?size=64  ?color=ffffff  ?accent=fe2c55  ?font=  ?align=center|left|right
+                   ?shadow=0  ?rule=<rule name>  ?demo=1
+     In text/done: {left} likes to go, {goal} the goal, {likes} total likes, {name} the rule's name.
+     Wrap a word in *stars* to colour it with the accent. */
+  html, body { margin: 0; background: transparent; overflow: hidden; height: 100%; }
+  body { display: flex; align-items: center; justify-content: var(--justify, center); padding: 0 24px; box-sizing: border-box; }
+  #t {
+    font: 800 var(--size, 64px)/1.1 var(--font, 'Segoe UI Black', 'Segoe UI', Arial, sans-serif);
+    color: var(--color, #fff);
+    text-align: var(--align, center);
+    white-space: pre-wrap;
+    letter-spacing: -0.01em;
+    font-variant-numeric: tabular-nums;
+    transition: opacity .25s;
+  }
+  body.shadow #t { text-shadow: 0 3px 0 rgba(0,0,0,.55), 0 0 18px rgba(0,0,0,.55), -2px -2px 0 rgba(0,0,0,.6), 2px -2px 0 rgba(0,0,0,.6), -2px 2px 0 rgba(0,0,0,.6), 2px 2px 0 rgba(0,0,0,.6); }
+  #t b { color: var(--accent, #fe2c55); font-weight: inherit; }
+  #t.pop { animation: pop .35s ease-out; }
+  @keyframes pop { 0% { transform: scale(1); } 40% { transform: scale(1.08); } 100% { transform: scale(1); } }
+  #t.hidden { opacity: 0; }
+</style>
+</head>
+<body>
+<div id="t"></div>
+<script>
+  const q = new URLSearchParams(location.search);
+  const hex = (v, d) => (/^[0-9a-f]{3,8}$/i.test(v || '') ? '#' + v : d);
+  const root = document.documentElement.style;
+  root.setProperty('--size', (Math.min(400, Math.max(10, Number(q.get('size')) || 64))) + 'px');
+  root.setProperty('--color', hex(q.get('color'), '#ffffff'));
+  root.setProperty('--accent', hex(q.get('accent'), '#fe2c55'));
+  if (q.get('font')) root.setProperty('--font', `'${q.get('font').replace(/'/g, '')}', 'Segoe UI', Arial, sans-serif`);
+  const align = ['left', 'right', 'center'].includes(q.get('align')) ? q.get('align') : 'center';
+  root.setProperty('--align', align);
+  root.setProperty('--justify', align === 'left' ? 'flex-start' : align === 'right' ? 'flex-end' : 'center');
+  if (q.get('shadow') !== '0') document.body.classList.add('shadow');
+
+  const TEXT = q.get('text') || '*{left}* likes to the next goal';
+  const DONE = q.get('done') ?? '';
+  const el = document.getElementById('t');
+  const fmt = (n) => (n == null ? '' : Number(n).toLocaleString('en-US'));
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  function render(s) {
+    const tpl = s.goal == null ? DONE : TEXT;
+    const out = esc(tpl)
+      .replace(/\{left\}/g, fmt(s.left))
+      .replace(/\{goal\}/g, fmt(s.goal))
+      .replace(/\{likes\}/g, fmt(s.likes))
+      .replace(/\{name\}/g, esc(s.name || ''))
+      .replace(/\*([^*]+)\*/g, '<b>$1</b>');
+    if (out !== el.innerHTML) {
+      el.innerHTML = out;
+      el.classList.remove('pop');
+      void el.offsetWidth;
+      el.classList.add('pop');
+    }
+    el.classList.toggle('hidden', !out);
+  }
+
+  if (q.get('demo') === '1') {
+    let likes = 400;
+    setInterval(() => {
+      likes += Math.floor(Math.random() * 40);
+      const goal = (Math.floor(likes / 1000) + 1) * 1000;
+      render({ likes, goal, left: goal - likes, name: 'Drop weapon' });
+    }, 700);
+  } else {
+    const rule = q.get('rule') || '';
+    async function tick() {
+      try {
+        const r = await fetch('/overlay/likes/state' + (rule ? '?rule=' + encodeURIComponent(rule) : ''), { cache: 'no-store' });
+        if (r.ok) render(await r.json());
+      } catch {
+        /* Steez closed: keep the last text and try again */
+      }
+      setTimeout(tick, 1000);
+    }
+    tick();
+  }
+</script>
+</body>
+</html>

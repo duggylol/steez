@@ -22,6 +22,7 @@ const DEFAULT_SETTINGS = {
   botReplies: false,
   tiktokUsername: '',
   tiktokAutoConnect: false,
+  tiktokJoin: true, // TikTok LIVE chat can use !join / !dequeue too
 };
 
 /** Settings keys from the standalone QueueUp app that Steez never imports. */
@@ -235,6 +236,7 @@ class Store extends EventEmitter {
       display: user.display || user.login,
       joinedAt: Date.now(),
       color: user.color || null,
+      avatar: user.avatar || null,
       isSub: !!user.isSub,
       isMod: !!user.isMod,
       isVip: !!user.isVip,

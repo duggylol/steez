@@ -66,6 +66,14 @@ function normalizeGift(d) {
   };
 }
 
+/** Who did something on the LIVE (likes, follows, shares, chat, subs): login + display name. */
+function eventUser(d) {
+  const u = (d && (d.user || d.userInfo)) || {};
+  const login = String(u.uniqueId || u.displayId || u.display_id || (d && d.uniqueId) || '').toLowerCase();
+  const avatar = u.profilePictureUrl || firstUrl(u.avatarThumb) || firstUrl(u.profilePicture) || '';
+  return { login, name: u.nickname || (d && d.nickname) || login, avatar };
+}
+
 class TikTokLive extends EventEmitter {
   /**
    * @param {object} [opts]
@@ -136,7 +144,8 @@ class TikTokLive extends EventEmitter {
 
   eventNames() {
     const stats = { RANK_UPDATE: 'rankUpdate', GAME_RANK_NOTIFY: 'gameRankNotify', GIFT_PANEL_UPDATE: 'giftPanelUpdate' };
-    if (this.factory) return { GIFT: 'gift', ROOM_USER: 'roomUser', STREAM_END: 'streamEnd', DISCONNECTED: 'disconnected', ERROR: 'error', ...stats };
+    const social = { LIKE: 'like', FOLLOW: 'follow', SHARE: 'share', CHAT: 'chat', SUB_NOTIFY: 'subNotify' };
+    if (this.factory) return { GIFT: 'gift', ROOM_USER: 'roomUser', STREAM_END: 'streamEnd', DISCONNECTED: 'disconnected', ERROR: 'error', ...stats, ...social };
     const { WebcastEvent, ControlEvent } = this._lib;
     return {
       GIFT: WebcastEvent.GIFT,
@@ -147,7 +156,12 @@ class TikTokLive extends EventEmitter {
       // Daily gaming rank and Gift Gallery progress (see tiktokStats.cjs).
       RANK_UPDATE: WebcastEvent.RANK_UPDATE || stats.RANK_UPDATE,
       GAME_RANK_NOTIFY: WebcastEvent.GAME_RANK_NOTIFY || stats.GAME_RANK_NOTIFY,
-      GIFT_PANEL_UPDATE: WebcastEvent.GIFT_PANEL_UPDATE || stats.GIFT_PANEL_UPDATE
+      GIFT_PANEL_UPDATE: WebcastEvent.GIFT_PANEL_UPDATE || stats.GIFT_PANEL_UPDATE,
+      LIKE: WebcastEvent.LIKE || social.LIKE,
+      FOLLOW: WebcastEvent.FOLLOW || social.FOLLOW,
+      SHARE: WebcastEvent.SHARE || social.SHARE,
+      CHAT: WebcastEvent.CHAT || social.CHAT,
+      SUB_NOTIFY: WebcastEvent.SUB_NOTIFY || social.SUB_NOTIFY
     };
   }
 
@@ -224,6 +238,18 @@ class TikTokLive extends EventEmitter {
     conn.on(ev.RANK_UPDATE, d => this.emit('rankUpdate', d));
     conn.on(ev.GAME_RANK_NOTIFY, d => this.emit('gameRankNotify', d));
     conn.on(ev.GIFT_PANEL_UPDATE, d => this.emit('giftPanelUpdate', d));
+    // Likes, follows, shares, chat and subs (Computer Control and other features listen for these).
+    conn.on(ev.LIKE, d => {
+      const u = eventUser(d);
+      this.emit('like', { user: u.login, name: u.name, count: Number(d && d.likeCount) || 1, total: Number(d && d.totalLikeCount) || 0 });
+    });
+    conn.on(ev.FOLLOW, d => this.emit('follow', { user: eventUser(d).login, name: eventUser(d).name }));
+    conn.on(ev.SHARE, d => this.emit('share', { user: eventUser(d).login, name: eventUser(d).name }));
+    conn.on(ev.CHAT, d => {
+      const u = eventUser(d);
+      this.emit('chat', { user: u.login, name: u.name, avatar: u.avatar, text: String((d && (d.comment || d.content)) || '') });
+    });
+    conn.on(ev.SUB_NOTIFY, d => this.emit('subscribe', { user: eventUser(d).login, name: eventUser(d).name }));
     conn.on(ev.ROOM_USER, d => {
       const n = Number(d && d.viewerCount);
       if (Number.isFinite(n)) { this.viewers = n; this.emit('viewers', n); }

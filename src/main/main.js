@@ -47,6 +47,7 @@ let log = console;
 const overlays = [];
 const quitHooks = [];
 let features = null; // every on/off feature switch (see features.js)
+let computerControl = null; // TikTok → keyboard/mouse actions (see control/)
 
 const send = (channel, payload) => {
   if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send(channel, payload);
@@ -147,6 +148,11 @@ async function startCore() {
     registerAccountImport({ ipcMain, parent: () => win, send, log, bot, db, flush: flushBotDb, dataDir: process.env.STEEZ_BOT_DATA });
   }
   {
+    // Computer Control: TikTok likes, gifts and more press keys / close programs (see control/).
+    const { setupComputerControl } = await import('./control/setup.js');
+    computerControl = setupComputerControl({ ipcMain, send, bot, userData, log, quitHooks });
+  }
+  {
     // Giveaways, polls, bets, heists, raid bosses and trivia rounds that are running when Steez
     // closes are saved and picked up again on the next launch (see bot/session.js).
     const { touch } = await import('./bot/session.js');
@@ -202,6 +208,8 @@ async function startCore() {
     { id: 'poll', module: 'Bot', name: 'Polls & bets', path: '/overlay/alerts?widgets=poll,bets', description: 'Live poll and betting pools.', width: 1920, height: 1080 },
     ...xmasOverlays,
   );
+  computerControl.mount(server.router);
+  overlays.push(computerControl.overlay);
 
   // Feature modules (SongSeek, QueueUp)
   const imports = { songseek, queueup: findQueueUp(appData) };

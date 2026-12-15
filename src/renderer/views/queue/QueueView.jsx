@@ -320,7 +320,7 @@ function PlayerRow({ entry, list, rank, dragging, onPointerDown }) {
           {entry.isMod && <span className="qu-badge">MOD</span>}
           {entry.isVip && <span className="qu-badge">VIP</span>}
         </span>
-        <span className="qu-meta">{list === 'party' ? 'In party' : entry.source === 'manual' ? 'Added by you' : 'Joined from chat'}</span>
+        <span className="qu-meta">{list === 'party' ? 'In party' : entry.source === 'manual' ? 'Added by you' : entry.source === 'tiktok' ? 'Joined from TikTok' : 'Joined from chat'}</span>
       </span>
       <WaitTimer since={since} colored={list === 'queue'} />
       <span className="qu-actions">

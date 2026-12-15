@@ -60,6 +60,15 @@ contextBridge.exposeInMainWorld('steez', {
     move: (opts) => ipcRenderer.invoke('steez:data:move', opts),
     ackMove: () => ipcRenderer.invoke('steez:data:ackMove'),
   },
+  control: {
+    get: () => ipcRenderer.invoke('steez:control:get'),
+    save: (patch) => ipcRenderer.invoke('steez:control:save', patch),
+    test: (steps) => ipcRenderer.invoke('steez:control:test', steps),
+    stop: () => ipcRenderer.invoke('steez:control:stop'),
+    processes: () => ipcRenderer.invoke('steez:control:processes'),
+    detectGame: () => ipcRenderer.invoke('steez:control:detectGame'),
+    onStatus: listen('steez:control'),
+  },
   backups: {
     list: () => ipcRenderer.invoke('steez:backups:list'),
     create: () => ipcRenderer.invoke('steez:backups:create'),

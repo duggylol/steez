@@ -145,6 +145,18 @@ async function init(ctx) {
         ctx.log.warn(`TikTok ${name} not understood: ${err.message}`);
       }
     });
+  // TikTok LIVE chat can join the queue too. Logins get a "tiktok:" prefix so a TikTok
+  // viewer never collides with a Twitch account of the same name.
+  tiktok.on('chat', (d) => {
+    if (store.data.settings.tiktokJoin === false || !d || !d.user) return;
+    try {
+      handleChatMessage({ login: `tiktok:${d.user}`, display: d.name || d.user, text: d.text, avatar: d.avatar || null, platform: 'tiktok' });
+    } catch (err) {
+      ctx.log.error('TikTok chat handler failed: ' + err.message);
+    }
+  });
+  // Likes, follows, shares, chat and subs go out on the bot's event bus (Computer Control listens).
+  for (const name of ['like', 'follow', 'share', 'chat', 'subscribe']) tiktok.on(name, (d) => bus && bus.emit && bus.emit(`tiktok:${name}`, d));
   statsEvent('rankUpdate', (d) => stats.handleRankUpdate(d));
   statsEvent('gameRankNotify', (d) => stats.handleGameRankNotify(d));
   statsEvent('giftPanelUpdate', (d) => stats.handleGiftPanel(d));
@@ -215,7 +227,7 @@ async function init(ctx) {
   let lastListAt = 0;
 
   /** Chat replies go out through the shared bot account, and only when enabled. */
-  function reply(message) {
+  function replyInTwitch(message) {
     if (!store.data.settings.botReplies) return;
     ctx.twitch.say(message);
   }
@@ -223,6 +235,9 @@ async function init(ctx) {
   function handleChatMessage(msg) {
     const s = store.data.settings;
     if (!s.enabled) return;
+    // TikTok viewers: Steez can't post in TikTok chat, so no chat replies for them.
+    const fromTikTok = msg.platform === 'tiktok';
+    const reply = fromTikTok ? () => {} : replyInTwitch;
     const text = String(msg.text || '').trim();
     const first = normCmd(text.split(/\s+/)[0]);
     if (!first.startsWith('!')) return;
@@ -232,6 +247,7 @@ async function init(ctx) {
     const list = normCmd(s.listCommand) || '!queue';
 
     if (first === list) {
+      if (fromTikTok) return;
       if (Date.now() - lastListAt < LIST_COOLDOWN_MS) return;
       lastListAt = Date.now();
       if (!s.botReplies) {
@@ -249,11 +265,11 @@ async function init(ctx) {
         reply(`@${msg.display} the queue is closed right now.`);
         return;
       }
-      const res = store.addUser(msg, { source: 'chat' });
+      const res = store.addUser(msg, { source: fromTikTok ? 'tiktok' : 'chat' });
       if (res.ok) {
-        withCachedAvatar(res.entry);
+        if (!fromTikTok) withCachedAvatar(res.entry);
         syncAvatars(0);
-        pushLog({ type: 'join', text: `${msg.display} joined the queue (#${res.position})` });
+        pushLog({ type: 'join', text: `${msg.display}${fromTikTok ? ' (TikTok)' : ''} joined the queue (#${res.position})` });
         reply(`@${msg.display} you've been added to the queue — you're #${res.position}.`);
       } else if (res.reason === 'already') {
         reply(`@${msg.display} you're already in the queue at #${res.position}.`);
