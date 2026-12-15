@@ -31,6 +31,11 @@ export function init(bot) {
 
   function start({ title = 'Giveaway', keyword = '!enter', ticketCost = 0, maxTickets = 1, subLuck = 1, followersOnly = false } = {}) {
     if (raffle?.open) throw new Error('A giveaway is already open');
+    // A closed paid giveaway that was never drawn: give the ticket points back before replacing it.
+    if (raffle && raffle.ticketCost > 0 && raffle.entries.size && !raffle.drawn) {
+      for (const [login, e] of raffle.entries) bot.addPoints(login, e.tickets * raffle.ticketCost);
+      bot.say(`🎁 Tickets for "${raffle.title}" were refunded (it was never drawn).`);
+    }
     raffle = {
       title,
       keyword: String(keyword || '!enter').toLowerCase(),
@@ -80,6 +85,7 @@ export function init(bot) {
     let r = Math.random() * total;
     const win = pool.find((p) => (r -= p.weight) <= 0) || pool[pool.length - 1];
     raffle.entries.delete(win.login); // allows redraw without the same winner
+    raffle.drawn = true; // a winner was picked: the other tickets were spent, not refundable
     lastWinner = { login: win.login, display: win.e.display, title: raffle.title, at: Date.now(), responded: false };
     bumpStat(getUser(win.login), 'giveawaysWon');
     bot.emit('achievement:unlock', win.login, 'lucky');

@@ -188,6 +188,35 @@ test('"remember that…": viewers save notes about themselves only; notes come b
   assert.match(requests[before].messages[0].content, /About DogOwner:\n- Has a dog called Max/);
 });
 
+test('add_command refuses $(eval …) too; a viewer called "constructor" can save and read notes', async () => {
+  const { createAiTools } = await import('../src/main/bot/modules/aiTools.js');
+  const { TOOLS } = createAiTools(bot);
+  const add = TOOLS.find((t) => t.name === 'add_command');
+  for (const response of ['$(eval 1)', '${ eval 1}', '$(e${9|}val 1)']) assert.throws(() => add.run({ name: 'pwn', response }), /eval/);
+  assert.throws(() => add.run({ name: '__proto__', response: 'x' }), /letters/);
+  assert.ok(!Object.hasOwn(db.commands, 'pwn'));
+  assert.throws(() => TOOLS.find((t) => t.name === 'adjust_points').run({ username: 'two words', amount: 5 }), /username/);
+
+  const cooldown = db.settings.ai.userCooldownSeconds;
+  db.settings.ai.userCooldownSeconds = 0;
+  try {
+    script = [
+      { content: [{ type: 'tool_use', id: 'toolu_c1', name: 'remember', input: { about: 'me', note: 'Likes tea' } }], stop_reason: 'tool_use' },
+      { content: [{ type: 'text', text: 'Noted!' }], stop_reason: 'end_turn' },
+    ];
+    let before = requests.length;
+    await ask('Constructor', 'everyone', '!ask remember I like tea');
+    assert.ok(!requests[before + 1].messages.at(-1).content[0].is_error);
+    assert.ok(Object.hasOwn(db.aiNotes.viewers, 'constructor'));
+    script = [{ content: [{ type: 'text', text: 'tea' }], stop_reason: 'end_turn' }];
+    before = requests.length;
+    await ask('Constructor', 'everyone', '!ask what do I like?');
+    assert.match(requests[before].messages[0].content, /About Constructor:\n- Likes tea/);
+  } finally {
+    db.settings.ai.userCooldownSeconds = cooldown;
+  }
+});
+
 const requestAfter = async (n) => {
   for (let i = 0; i < 200 && requests.length <= n; i++) await new Promise((r) => setTimeout(r, 50));
   return requests[n];

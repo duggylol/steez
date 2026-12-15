@@ -4,6 +4,8 @@ import { LEVELS } from '../core/bot.js';
 
 export function init(bot) {
   const clean = (n) => String(n || '').toLowerCase().replace(new RegExp(`^\\${bot.prefix}`), '');
+  // ${eval …}, $(eval …), ${ EVAL …}: the variable engine accepts all of them.
+  const usesEval = (t) => /\$[{(]\s*eval\b/i.test(t);
 
   bot.command('cmd', {
     description: 'Manage custom commands',
@@ -21,13 +23,13 @@ export function init(bot) {
           if (!name || !text) return bot.reply(ctx, 'Usage: !cmd add <name> <response>');
           if (exists) return bot.reply(ctx, `!${name} already exists — use !cmd edit.`);
           if (bot.builtins.has(name)) return bot.reply(ctx, `!${name} is a built-in command (disable it in the dashboard to replace it).`);
-          if (text.includes('${eval') && !bot.hasLevel(ctx.user, 'broadcaster')) return bot.reply(ctx, 'Only the broadcaster can create ${eval} commands.');
+          if (usesEval(text) && !bot.hasLevel(ctx.user, 'broadcaster')) return bot.reply(ctx, 'Only the broadcaster can create ${eval} commands.');
           db.commands[name] = { response: text, level: 'everyone', cooldown: 5, userCooldown: 0, createdBy: ctx.user.login, createdAt: Date.now() };
           save();
           return bot.reply(ctx, `Command !${name} added.`);
         case 'edit':
           if (!exists || !text) return bot.reply(ctx, exists ? 'Usage: !cmd edit <name> <response>' : `!${name} doesn't exist.`);
-          if (text.includes('${eval') && !bot.hasLevel(ctx.user, 'broadcaster')) return bot.reply(ctx, 'Only the broadcaster can create ${eval} commands.');
+          if (usesEval(text) && !bot.hasLevel(ctx.user, 'broadcaster')) return bot.reply(ctx, 'Only the broadcaster can create ${eval} commands.');
           exists.response = text;
           save();
           return bot.reply(ctx, `Command !${name} updated.`);
@@ -120,8 +122,8 @@ export function init(bot) {
     level: 'moderator',
     handler: (ctx, [rawName, op, val]) => {
       const name = (rawName || '').toLowerCase();
-      if (!name) return false;
-      const cur = db.counters[name] || 0;
+      if (!name || name === '__proto__') return false;
+      const cur = Object.hasOwn(db.counters, name) ? Number(db.counters[name]) || 0 : 0;
       let n = cur;
       if (op === 'set') n = Number(val) || 0;
       else if (op === 'reset') n = 0;

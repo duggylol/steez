@@ -31,6 +31,7 @@ export const api = {
 const subs = new Map(); // type → Set<fn>
 export const buffers = { chat: [], log: [], hype: { mpm: 0, level: 0, score: 0, baseline: 0 } };
 let ws = null;
+let started = false; // set before the first await: two quick calls must not open two sockets (every event twice)
 
 export function onBot(type, fn) {
   if (!subs.has(type)) subs.set(type, new Set());
@@ -40,7 +41,8 @@ export function onBot(type, fn) {
 const emit = (type, data) => subs.get(type)?.forEach((fn) => fn(data));
 
 export async function connectBotSocket() {
-  if (ws) return;
+  if (started) return;
+  started = true;
   const { apiKey } = await steezInfo();
   const open = () => {
     ws = new WebSocket(`ws://${location.host}/ws?key=${apiKey}`);

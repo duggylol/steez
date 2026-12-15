@@ -119,6 +119,7 @@ export function init(bot) {
   }
   function resolveBets(winIndex) {
     if (!bets) throw new Error('No bets running');
+    if (!Number.isInteger(winIndex) || !bets.options[winIndex]) throw new Error(`Pick the winning option, 1-${bets.options.length}.`);
     const all = [...bets.wagers.entries()];
     const pot = all.reduce((s, [, w]) => s + w.amount, 0);
     const winners = all.filter(([, w]) => w.option === winIndex);

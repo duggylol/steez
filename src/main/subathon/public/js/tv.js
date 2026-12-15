@@ -7,6 +7,61 @@
   var S = { settings: {}, timer: null, stats: {}, goals: [], feed: [] };
   var unlocked = false, audioCtx = null;
 
+  // ------------------------------------------------------------ where sound may play
+  // "Sound only on the TV" (on by default): a copy of this screen open on the stream PC itself
+  // (a browser window, an OBS source) stays silent, so nothing plays in the streamer's headset.
+  // Steez's own TV window (?steeztv=1) plays only on the speakers picked in Steez, and stays
+  // silent if they aren't there, rather than falling back to the PC's default sound device.
+  var steezTv = params.get('steeztv') === '1';
+  var samePc = null; // unknown until the server answers
+  var sinkId = ''; // Steez TV window: the picked speakers' device id ('' = not found)
+  function soundAllowed() {
+    if (steezTv) return !!sinkId;
+    if ((S.settings.tv || {}).soundOnlyOnTv === false) return true;
+    return samePc === false;
+  }
+  try {
+    var wx = new XMLHttpRequest();
+    wx.open('GET', location.pathname.replace(/\/+$/, '') + '/where');
+    wx.onload = function () { try { samePc = !!JSON.parse(wx.responseText).samePc; } catch (e) { samePc = false; } soundNote(); };
+    wx.onerror = function () { samePc = false; };
+    wx.send();
+  } catch (e) { samePc = false; }
+  function resolveSink() {
+    if (!steezTv) return;
+    var want = String((S.settings.tv || {}).audioDevice || '');
+    if (!want || !navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) { sinkId = ''; soundNote(); return; }
+    navigator.mediaDevices.enumerateDevices().then(function (list) {
+      var d = null;
+      for (var i = 0; i < list.length; i++) if (list[i].kind === 'audiooutput' && list[i].label === want && list[i].deviceId !== 'default' && list[i].deviceId !== 'communications') d = list[i];
+      sinkId = d ? d.deviceId : '';
+      if (audioCtx && audioCtx.setSinkId && sinkId) audioCtx.setSinkId(sinkId).catch(function () {});
+      soundNote();
+    }).catch(function () { sinkId = ''; soundNote(); });
+  }
+  if (steezTv && navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', resolveSink);
+  var lastNote = '';
+  function soundNote() {
+    if (params.has('obs')) return; // never show notes on stream
+    var note = steezTv && !sinkId ? '🔇 TV speakers not found — pick them in Steez → Subathon → TV screen'
+      : !steezTv && samePc && !soundAllowed() ? '🔇 Sound plays on the TV only' : '';
+    if (note && note !== lastNote && typeof pop === 'function') pop(note);
+    lastNote = note;
+  }
+  /** Route an audio/video element: the TV's speakers, or muted where sound must not play. */
+  function routeSound(el, then) {
+    if (!soundAllowed()) { el.muted = true; return then(); }
+    if (steezTv && el.setSinkId) { el.setSinkId(sinkId).then(then, function () { el.muted = true; then(); }); return; }
+    then();
+  }
+  function soundCtx(Ctx) {
+    if (!audioCtx) {
+      audioCtx = new Ctx();
+      if (steezTv && sinkId && audioCtx.setSinkId) audioCtx.setSinkId(sinkId).catch(function () {});
+    }
+    return audioCtx;
+  }
+
   // fill static icons
   var icoEls = document.querySelectorAll('[data-icon]');
   for (var i = 0; i < icoEls.length; i++) icoEls[i].innerHTML = SMP.icons[icoEls[i].getAttribute('data-icon')] || '';
@@ -19,6 +74,7 @@
     switch (m.t) {
       case 'init':
         S = m.state;
+        resolveSink();
         renderAll();
         renderChatAll(m.state.chat || []);
         break;
@@ -584,7 +640,7 @@
       a.onended = done; a.onerror = done;
       box.appendChild(h('div', { class: 'audio-card' }, [h('div', { class: 'ring' }), h('div', { class: 'ring r2' }), h('div', { class: 'ring r3' }),
         h('div', { class: 'bars' }, [h('i'), h('i'), h('i'), h('i'), h('i'), h('i'), h('i')])]));
-      playSafe(a);
+      routeSound(a, function () { playSafe(a); });
       cleanupFns.push(function () { a.onended = null; a.onerror = null; a.pause(); a.src = ''; });
     } else if (it.type === 'video') {
       var v = h('video', { playsinline: true, preload: 'auto' });
@@ -592,7 +648,7 @@
       v.onended = done; v.onerror = done;
       v.onloadedmetadata = function () { if (v.videoWidth / v.videoHeight > 1.6 && v.videoWidth >= 1280) v.className = 'full'; };
       box.appendChild(v);
-      playSafe(v);
+      routeSound(v, function () { playSafe(v); });
       cleanupFns.push(function () { v.onended = null; v.onerror = null; v.pause(); v.removeAttribute('src'); v.load(); });
     } else {
       var img = h('img', { alt: '' });
@@ -629,7 +685,7 @@
     $('unlock').hidden = true;
     try {
       var Ctx = window.AudioContext || window.webkitAudioContext;
-      if (Ctx) { audioCtx = audioCtx || new Ctx(); audioCtx.resume && audioCtx.resume(); }
+      if (Ctx && soundAllowed()) { soundCtx(Ctx); audioCtx.resume && audioCtx.resume(); }
     } catch (e) {}
     var fs = document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen;
     if (fs && !autoStart) { try { var r = fs.call(document.documentElement); if (r && r.catch) r.catch(function () {}); } catch (e) {} }
@@ -653,7 +709,8 @@
   function testSound() {
     try {
       var Ctx = window.AudioContext || window.webkitAudioContext;
-      audioCtx = audioCtx || new Ctx();
+      if (!soundAllowed()) { pop(steezTv ? '🔇 TV speakers not found — pick them in Steez' : '🔇 Sound plays on the TV only'); return; }
+      soundCtx(Ctx);
       var t0 = audioCtx.currentTime;
       [659.25, 830.61, 987.77, 1318.5].forEach(function (f, i) {
         var o = audioCtx.createOscillator(), g = audioCtx.createGain();

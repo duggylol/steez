@@ -69,7 +69,8 @@ export function init(bot) {
 
   // ─── Event bonuses ─────────────────────────────────────────
   bot.on('alert', (a) => {
-    if (!L().enabled || !a.login) return;
+    // Test alerts aren't real viewers; a gift bomb's single gifts are already paid in the bomb's bonus.
+    if (!L().enabled || !a.login || a.test || a.partOfBomb) return;
     const bonus = {
       follow: L().followBonus,
       sub: L().subBonus,

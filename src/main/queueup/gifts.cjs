@@ -15,10 +15,15 @@
 
 const RECENT_LIMIT = 40;
 const STREAK_STALL_MS = 8000;   // a run with no new tap for this long is treated as ended
+const SETTLED_KEEP_MS = 60000;  // how long a combo counted before its final event waits for the rest
 
 function createGiftTracker({ onChange } = {}) {
   let state = fresh();
   let stallTimer = null;
+  // Combos counted before their final event arrived (another viewer's combo started, or the
+  // taps stalled), by login|giftId. TikTok often runs several viewers' combos at once, so the
+  // final event usually does still come: it then only adds the taps not counted yet.
+  let settled = new Map();
 
   function fresh() {
     return {
@@ -84,6 +89,48 @@ function createGiftTracker({ onChange } = {}) {
     state.recent.unshift(rec);
     if (state.recent.length > RECENT_LIMIT) state.recent.length = RECENT_LIMIT;
     considerTopStreak(rec);
+    return rec;
+  }
+
+  /**
+   * Credits a combo's taps exactly once. `final` is false when the run is settled before its
+   * last event (see `settled`); a later event of the same run then only adds the difference.
+   */
+  function creditRun(evt, count, final) {
+    const key = evt.login + '|' + evt.giftId;
+    const now = Date.now();
+    for (const [k, v] of settled) if (now - v.at > SETTLED_KEEP_MS) settled.delete(k);
+    let prev = settled.get(key);
+    // A lower count is a new combo of the same gift, not the rest of the old one.
+    if (prev && count < prev.count) prev = null;
+    if (!prev) {
+      const rec = finalize(evt, count);
+      if (final) settled.delete(key);
+      else settled.set(key, { count, rec, at: now });
+      return;
+    }
+    const extra = count - prev.count;
+    if (extra > 0) {
+      const diamonds = (evt.diamonds || 0) * extra;
+      const g = gifter(evt);
+      g.diamonds += diamonds;
+      g.gifts += extra;
+      g.lastAt = now;
+      state.totalDiamonds += diamonds;
+      state.totalGifts += extra;
+      // The combo's line in the recent list grows to the true count instead of a second line.
+      const rec = prev.rec;
+      rec.count = count;
+      rec.diamonds = (evt.diamonds || 0) * count;
+      rec.at = now;
+      const i = state.recent.indexOf(rec);
+      if (i >= 0) state.recent.splice(i, 1);
+      state.recent.unshift(rec);
+      if (state.recent.length > RECENT_LIMIT) state.recent.length = RECENT_LIMIT;
+      considerTopStreak(rec);
+    }
+    if (final) settled.delete(key);
+    else Object.assign(prev, { count: Math.max(prev.count, count), at: now });
   }
 
   function clearStall() {
@@ -96,7 +143,7 @@ function createGiftTracker({ onChange } = {}) {
     const live = state.liveStreak;
     if (!live) return;
     state.liveStreak = null;
-    finalize(live.evt, live.count);
+    creditRun(live.evt, live.count, false);
     emit('streak-end');
   }
 
@@ -121,7 +168,7 @@ function createGiftTracker({ onChange } = {}) {
       const live = state.liveStreak;
       if (live && (live.login !== evt.login || live.giftId !== evt.giftId)) {
         state.liveStreak = null;
-        finalize(live.evt, live.count);
+        creditRun(live.evt, live.count, false);
       }
       const rec = streakRecord(evt, count);
       state.liveStreak = { ...rec, evt, active: true };
@@ -136,7 +183,7 @@ function createGiftTracker({ onChange } = {}) {
     clearStall();
     const live = state.liveStreak;
     if (live && live.login === evt.login && live.giftId === evt.giftId) state.liveStreak = null;
-    finalize(evt, count);
+    creditRun(evt, count, true);
     emit('streak-end');
   }
 
@@ -164,6 +211,7 @@ function createGiftTracker({ onChange } = {}) {
 
   function reset() {
     clearStall();
+    settled = new Map();
     state = fresh();
     emit('reset');
   }
@@ -178,6 +226,7 @@ function createGiftTracker({ onChange } = {}) {
     s.gifters = saved.gifters && typeof saved.gifters === 'object' ? saved.gifters : {};
     s.topStreak = saved.topStreak || null;
     s.recent = Array.isArray(saved.recent) ? saved.recent.slice(0, RECENT_LIMIT) : [];
+    settled = new Map();
     state = s;
   }
 

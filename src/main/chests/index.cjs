@@ -71,6 +71,10 @@ function init(ctx) {
     wantRunning = false;
     stopLocal();
     stopBridge();
+    // The helper's own exit (or the game PC's disconnect) is no longer reported once it's stopped on purpose.
+    state.helper = { ...state.helper, status: 'off' };
+    state.live = null;
+    state.scan = null;
   }
 
   function startLocal() {
@@ -83,9 +87,11 @@ function init(ctx) {
     state.helper = { ...state.helper, status: 'starting', error: '' };
     push();
     let buf = '';
-    child = spawn(exe, [], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
-    child.stdout.setEncoding('utf8');
-    child.stdout.on('data', (d) => {
+    const proc = spawn(exe, [], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    child = proc;
+    proc.stdout.setEncoding('utf8');
+    proc.stdout.on('data', (d) => {
+      if (child !== proc) return; // a helper that was stopped and is still closing
       buf += d;
       let i;
       while ((i = buf.indexOf('\n')) >= 0) {
@@ -99,12 +105,15 @@ function init(ctx) {
         }
       }
     });
-    child.stderr.on('data', (d) => ctx.log.warn('Chest tracker: ' + String(d).trim().slice(0, 300)));
-    child.on('error', (e) => {
+    proc.stderr.on('data', (d) => ctx.log.warn('Chest tracker: ' + String(d).trim().slice(0, 300)));
+    proc.on('error', (e) => {
+      if (child !== proc) return;
       state.helper = { ...state.helper, status: 'error', error: e.message };
       push();
     });
-    child.on('exit', (code) => {
+    proc.on('exit', (code) => {
+      // Stopped on purpose (turned off, or switched to the game PC): not a crash, nothing to restart.
+      if (child !== proc) return;
       child = null;
       state.live = null;
       state.scan = null;
@@ -125,12 +134,13 @@ function init(ctx) {
   function stopLocal() {
     clearTimeout(restartTimer);
     if (child) {
+      const c = child;
+      child = null;
       try {
-        child.stdin.end(); // the helper exits when its input closes
+        c.stdin.end(); // the helper exits when its input closes
       } catch {
         /* ignore */
       }
-      const c = child;
       setTimeout(() => {
         try {
           c.kill();
@@ -503,9 +513,12 @@ function init(ctx) {
         // "I've opened N chests so far": the total shows N right now and counts up from there.
         const n = Math.max(0, Math.round(Number(b.total.count) || 0));
         const live = state.live || 0;
-        t.base = n - live;
         // A match in progress is recorded with its start time, so start the window before it.
         t.since = Date.now() - (state.live !== null ? 45 * 60000 : 0);
+        // Matches already recorded inside that window are part of the number typed in, not extra.
+        let already = 0;
+        for (const m of state.stats?.matches || []) if (Date.parse(m.t) >= t.since) already += m.n;
+        t.base = n - live - already;
       }
       next.total = t;
     }

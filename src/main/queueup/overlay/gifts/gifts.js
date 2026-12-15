@@ -30,6 +30,7 @@ let liveHoldUntil = 0;
 let lastNum = null;           // the number on screen, for count-ups
 let lastKey = '';
 let demoTimers = [];
+let rotateKey = '';            // mode + seconds the rotation timer was started with
 
 /* ------------------------------------------------------------------ */
 
@@ -69,7 +70,13 @@ function applyConfig(ov) {
   els.emptyText.textContent = cfg.emptyText || '';
 
   if (cfg.mode !== 'both') view = cfg.mode || 'streak';
-  scheduleRotate();
+  // Every gift push carries the style too; restarting the timer on each one would mean a busy
+  // stream never rotates to the top gifter.
+  const rk = cfg.mode + '|' + cfg.rotateSeconds;
+  if (rk !== rotateKey) {
+    rotateKey = rk;
+    scheduleRotate();
+  }
   render(replay);
 }
 

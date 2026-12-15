@@ -1,6 +1,6 @@
 // Viewer requests (channel points / !sr / the "Test request" box) and the playback chat commands.
 import { music, selectCurrent, selectRequester } from './store.js';
-import { enqueue, next, togglePlay, clearQueue } from './player.js';
+import { enqueue, next, togglePlay, clearQueue, pushOverlay } from './player.js';
 import { parseRequest, SOURCE_LABEL, notify, notifyError } from './util.js';
 
 /** Which platforms the streamer accepts requests from. */
@@ -132,11 +132,14 @@ export function handleChatCommand({ cmd, user }) {
     }
     case 'song': {
       // A viewer asked — always answer, regardless of the announce setting.
-      const by = selectRequester(s);
+      const req = selectRequester(s);
+      const by = req && req !== 'You' ? req : null; // 'You' = the streamer queued it from Steez
       window.songseek.twitch
         .say(cur ? `Now playing: ${cur.title} — ${cur.artist}${by ? ` (requested by ${by})` : ''}` : 'Nothing is playing right now.')
         .catch(() => {});
-      if (cur) window.songseek.overlay.show().catch(() => {}); // replay the OBS card
+      // Replay the OBS card with what is really on: after a YouTube/SoundCloud clip hands back to
+      // Spotify, the card's last song is still the clip.
+      if (cur) pushOverlay({ ...cur, requestedBy: by });
       break;
     }
   }

@@ -1,6 +1,6 @@
 // Gambling profit & loss: every settled play of a points game (what went in, what came back),
 // kept per viewer and per game in db.users[login].pnl. Refunds and cancelled rounds aren't plays.
-import { db, getUser, save } from './store.js';
+import { db, getUser, findUser, save } from './store.js';
 
 export const PNL_GAMES = { gamble: 'Gamble', slots: 'Slots', duel: 'Duel', heist: 'Heist', jackpot: 'Jackpot', plinko: 'Plinko', bets: 'Bets',
   casino_slots: 'Casino Slots', casino_plinko: 'Casino Plinko', casino_mines: 'Casino Mines', casino_blackjack: 'Casino Blackjack', casino_dice: 'Casino Dice',
@@ -90,7 +90,7 @@ export function resetPnl() {
 
 /** Start one viewer's PnL over. Returns false if they have none. */
 export function resetViewerPnl(login) {
-  const u = db.users[String(login || '').toLowerCase().replace(/^@/, '')];
+  const u = findUser(login); // own records only (a viewer named "constructor" is fine)
   if (!u?.pnl) return false;
   delete u.pnl;
   save();

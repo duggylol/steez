@@ -129,6 +129,9 @@ export function isPrivateHost(hostname) {
     h.endsWith('.localhost') ||
     h === '0.0.0.0' ||
     h === '::1' ||
+    h === '::' ||
+    h.startsWith('::ffff:') || // an IPv4 address written as IPv6 ([::ffff:7f00:1] is 127.0.0.1)
+    h.startsWith('0.') ||
     h.startsWith('127.') ||
     h.startsWith('10.') ||
     h.startsWith('192.168.') ||

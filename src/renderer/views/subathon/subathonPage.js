@@ -1274,6 +1274,65 @@ export function mountSubathonPage(root) {
   const sAlertSecs = S$('number', { min: 2, max: 30 });
   const sVolume = S$('range', { min: 0, max: 100 });
   const volLbl = h('b');
+  // TV sound: only on the TV. The Steez TV window plays through the picked speakers only.
+  const sSoundOnlyTv = S$('checkbox');
+  const sAudioDevice = S$('select');
+  const sTvDisplay = S$('select');
+  sTvDisplay.dataset.nodirty = '1'; // which screen to open on isn't a saved setting
+  const tvWinBtn = btn('Open TV window', () => toggleTvWindow(), 'primary');
+  let savedAudioDevice = '';
+  async function fillAudioDevices() {
+    let list = [];
+    try {
+      list = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audiooutput' && d.deviceId !== 'default' && d.deviceId !== 'communications' && d.label);
+    } catch {
+      /* no device list */
+    }
+    const labels = [...new Set(list.map((d) => d.label))];
+    if (savedAudioDevice && !labels.includes(savedAudioDevice)) labels.unshift(savedAudioDevice);
+    sAudioDevice.replaceChildren(
+      h('option', { value: '' }, 'Pick the TV’s speakers…'),
+      ...labels.map((l) => h('option', { value: l }, list.some((d) => d.label === l) ? l : l + ' (not connected)')),
+    );
+    sAudioDevice.value = savedAudioDevice;
+  }
+  async function fillDisplays() {
+    let list = [];
+    try {
+      list = await window.steez.tv.displays();
+    } catch {
+      /* older app */
+    }
+    const keep = sTvDisplay.value || localStorage.getItem('steez.tvDisplay') || '';
+    sTvDisplay.replaceChildren(...list.map((d) => h('option', { value: String(d.id) }, d.label)));
+    const pick = list.find((d) => String(d.id) === keep) || list.find((d) => !d.primary) || list[0];
+    if (pick) sTvDisplay.value = String(pick.id);
+  }
+  sTvDisplay.addEventListener('change', () => localStorage.setItem('steez.tvDisplay', sTvDisplay.value));
+  navigator.mediaDevices?.addEventListener?.('devicechange', fillAudioDevices);
+  async function paintTvWindow() {
+    let open = false;
+    try {
+      open = (await window.steez.tv.state()).open;
+    } catch {
+      /* older app */
+    }
+    tvWinBtn.textContent = open ? 'Close TV window' : 'Open TV window';
+    tvWinBtn.dataset.open = open ? '1' : '';
+  }
+  async function toggleTvWindow() {
+    try {
+      if (tvWinBtn.dataset.open) await window.steez.tv.close();
+      else {
+        if (!lanOn()) throw new Error('Turn on the TV & viewer server (Screens & links) first.');
+        if (!sAudioDevice.value) toast('Pick the TV’s speakers first, or the TV window stays silent.', { error: true });
+        await window.steez.tv.open({ url: `http://127.0.0.1:${S.lan.port}/tv/${S.tvCode}?steeztv=1&autoplay=1`, displayId: Number(sTvDisplay.value) });
+      }
+    } catch (e) {
+      toast(e.message || String(e), { error: true });
+    }
+    setTimeout(paintTvWindow, 300);
+  }
   const sIntro = h('textarea', { maxlength: 600 });
   const sShowRecent = S$('checkbox');
   const sPreviews = S$('checkbox');
@@ -1364,7 +1423,12 @@ export function mountSubathonPage(root) {
     h('div', { class: 'grid2' },
       card('TV screen',
         check(sShowChat, 'Show chat'), check(sShowGoals, 'Show goals'), check(sShowFeed, 'Show latest support'), check(sShowNames, 'Show supporter names'),
-        h('div', { class: 'grid2 smp-tight' }, field('Alert length (seconds)', sAlertSecs), h('label', { class: 'field' }, h('span', {}, 'Master volume ', volLbl), sVolume))),
+        h('div', { class: 'grid2 smp-tight' }, field('Alert length (seconds)', sAlertSecs), h('label', { class: 'field' }, h('span', {}, 'Master volume ', volLbl), sVolume)),
+        check(sSoundOnlyTv, 'Sound only on the TV'),
+        hint('A copy of the TV screen open on this PC (a browser window or OBS) stays silent, so sounds never end up in your headset.'),
+        h('div', { class: 'grid2 smp-tight' }, field('TV speakers', sAudioDevice), field('Show it on', sTvDisplay)),
+        h('div', { class: 'row' }, tvWinBtn, h('span', { class: 'muted small' }, 'Fullscreen on the TV, sound only through the TV speakers. Esc closes it.')),
+        hint('TV plugged into this PC? Use the TV window. If the TV speakers aren’t connected, it stays silent instead of playing in your headset. Save settings after picking the speakers.')),
       card('Viewer page',
         field('Intro text', sIntro),
         check(sShowRecent, 'Show recent supporters'),
@@ -1413,7 +1477,7 @@ export function mountSubathonPage(root) {
     settingsDirty = true;
     btnSave.textContent = 'Save settings •';
   }
-  const isDirtyTarget = (t) => t.closest('.card') && !t.closest('.smp-danger') && t !== pwNew;
+  const isDirtyTarget = (t) => t.closest('.card') && !t.closest('.smp-danger') && t !== pwNew && !t.dataset?.nodirty;
   settingsWrap.addEventListener('input', (e) => isDirtyTarget(e.target) && markDirty());
   settingsWrap.addEventListener('change', (e) => isDirtyTarget(e.target) && markDirty());
 
@@ -1455,6 +1519,11 @@ export function mountSubathonPage(root) {
     sAlertSecs.value = s.tv.alertSeconds;
     sVolume.value = s.tv.volume;
     volLbl.textContent = s.tv.volume + '%';
+    sSoundOnlyTv.checked = s.tv.soundOnlyOnTv !== false;
+    savedAudioDevice = s.tv.audioDevice || '';
+    fillAudioDevices();
+    fillDisplays();
+    paintTvWindow();
     sIntro.value = s.viewer.intro;
     sShowRecent.checked = !!s.viewer.showRecent;
     sPreviews.checked = s.viewer.previews !== false;
@@ -1484,7 +1553,7 @@ export function mountSubathonPage(root) {
       triggerPrefix: sPrefix.value, currencySymbol: sCurrency.value, matchMode: sMatch.value, publicUrl: sPublicUrl.value,
       time,
       donation: { provider: p, token: p === 'streamlabs' ? sSlToken.value : p === 'streamelements' ? sSeToken.value : '', kofiToken: sKofiToken.value },
-      tv: { showChat: sShowChat.checked, showGoals: sShowGoals.checked, showFeed: sShowFeed.checked, showNames: sShowNames.checked, alertSeconds: Number(sAlertSecs.value), volume: Number(sVolume.value) },
+      tv: { showChat: sShowChat.checked, showGoals: sShowGoals.checked, showFeed: sShowFeed.checked, showNames: sShowNames.checked, alertSeconds: Number(sAlertSecs.value), volume: Number(sVolume.value), soundOnlyOnTv: sSoundOnlyTv.checked, audioDevice: sAudioDevice.value },
       viewer: { intro: sIntro.value, showRecent: sShowRecent.checked, previews: sPreviews.checked },
       tiktok: { enabled: sTkEnabled.checked, alertMinCoins: Number(sTkMin.value) || 0 },
       effects: { enabled: fxEnabled.checked, tiers: fxRows.map((r) => ({ effect: r.effect.value, subs: Number(r.subs.value) || 0, bits: Number(r.bits.value) || 0, donation: Number(r.donation.value) || 0, tiktok: Number(r.tiktok.value) || 0 })) },

@@ -127,7 +127,8 @@ class Bot extends EventEmitter {
   async reply(ctx, text) {
     if (!text) return;
     if (!ctx?.user) return this.say(text);
-    if (this.settings.general.replyStyle === 'reply' && ctx.id) return this.say(text, { replyTo: ctx.id });
+    // A test-chat message has a made-up id that Twitch can't reply to: mention the user instead.
+    if (this.settings.general.replyStyle === 'reply' && ctx.id && ctx.tags?.simulated !== '1') return this.say(text, { replyTo: ctx.id });
     return this.say(`@${ctx.user.display} ${text}`);
   }
 
@@ -248,6 +249,8 @@ class Bot extends EventEmitter {
       isAction = true;
       text = text.slice(8, -1);
     }
+    // Twitch counts emote positions in the text as sent, including a reply's "@user " prefix.
+    const emotes = parseEmotes(tags.emotes, text);
     // Strip the "@user " prefix Twitch adds to replies so "!command" still works in a reply.
     const parent = tags['reply-parent-user-login'];
     if (parent && text.toLowerCase().startsWith(`@${parent.toLowerCase()} `)) text = text.slice(parent.length + 2);
@@ -261,7 +264,6 @@ class Bot extends EventEmitter {
     rec.messages = (rec.messages || 0) + 1;
     save();
 
-    const emotes = parseEmotes(tags.emotes, text);
     for (const e of emotes) this.state.emoteCache.set(e.name, e.id);
     if (this.state.emoteCache.size > 2000) this.state.emoteCache.clear();
 
@@ -393,8 +395,10 @@ class Bot extends EventEmitter {
   }
 
   async startEventSub() {
-    if (!getAccount('broadcaster')) return;
+    // Stop first: after the channel is disconnected, the old session must not keep delivering its events.
     this.eventsub.stop();
+    this.state.eventsubConnected = false;
+    if (!getAccount('broadcaster')) return;
     this.eventsub.start();
   }
 

@@ -180,6 +180,7 @@ class InputHelper extends EventEmitter {
     this.buffer = '';
     this.readyWaiters = [];
     this.closed = false;
+    this.held = new Set(); // keys/buttons down right now: let go of them when closing
   }
 
   setStatus(status, error = '') {
@@ -266,8 +267,17 @@ class InputHelper extends EventEmitter {
     const p = this.proc;
     this.proc = null;
     try {
-      p?.stdin.end();
-      p?.kill();
+      // Steez closing mid-press: send the key-ups first, then let PowerShell finish them and exit.
+      const ups = [...this.held].map((h) => (h.startsWith('k') ? `key ${h.slice(1).replace(':', ' ')} up` : `mouse ${h.slice(1)} 0 0 0`));
+      this.held.clear();
+      if (p && this.status === 'ready' && ups.length) {
+        p.stdin.end(ups.join('\r\n') + '\r\n');
+        const t = setTimeout(() => p.kill(), 1500);
+        t.unref?.();
+      } else {
+        p?.stdin.end();
+        p?.kill();
+      }
     } catch {
       /* ignore */
     }
@@ -275,9 +285,11 @@ class InputHelper extends EventEmitter {
 
   // ─── Friendly wrappers ──────────────────────────────────────────
   keyDown([scan, ext]) {
+    this.held?.add(`k${scan}:${ext ? 1 : 0}`);
     return this.send(`key ${scan} ${ext ? 1 : 0} down`);
   }
   keyUp([scan, ext]) {
+    this.held?.delete(`k${scan}:${ext ? 1 : 0}`);
     return this.send(`key ${scan} ${ext ? 1 : 0} up`);
   }
   async typeText(text) {
@@ -288,6 +300,11 @@ class InputHelper extends EventEmitter {
     }
   }
   mouse(flags, dx = 0, dy = 0, data = 0) {
+    // Remember held buttons (down flag → its up flag) so closing can let go of them.
+    for (const [down, up] of [[0x2, 0x4], [0x8, 0x10], [0x20, 0x40]]) {
+      if (flags & down) this.held?.add(`m${up}`);
+      if (flags & up) this.held?.delete(`m${up}`);
+    }
     return this.send(`mouse ${flags} ${Math.round(dx)} ${Math.round(dy)} ${Math.round(data)}`);
   }
   async foreground() {

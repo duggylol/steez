@@ -141,3 +141,14 @@ test('the write check never removes a folder that was already there; a failed mo
   assert.ok(!fs.existsSync(other), 'nothing half-copied is left in the new folder');
   assert.ok(fs.existsSync(path.join(def, 'bot', 'db.json')));
 });
+
+test('the pointer to the data folder is saved whole (temp file, flushed, renamed), never left half-written', () => {
+  const { writeJson, readJson } = require('../src/main/dataMove.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'steez-pointer-'));
+  const file = path.join(dir, POINTER);
+  writeJson(file, { dir: 'D:\\Steez Data' });
+  writeJson(file, { dir: 'E:\\Steez Data' });
+  assert.deepEqual(readJson(file), { dir: 'E:\\Steez Data' });
+  assert.deepEqual(fs.readdirSync(dir), [POINTER], 'no .tmp left behind');
+  fs.rmSync(dir, { recursive: true, force: true });
+});

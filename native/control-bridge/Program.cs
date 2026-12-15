@@ -587,9 +587,14 @@ internal sealed class TrayApp : ApplicationContext
                         if (welcomed && (string?)msg["key"] is { Length: > 0 } k2) Ui(() => _panic.Set(k2));
                         break;
                     case "denied":
-                        _cfg.Token = null;
-                        _cfg.ServerKey = null;
-                        _cfg.Save();
+                        // Only our own Steez (same address) may unpair us: any other machine answering
+                        // discovery could otherwise wipe the key, then pair this PC to itself.
+                        if (_cfg.ServerKey == null || host == _cfg.Host)
+                        {
+                            _cfg.Token = null;
+                            _cfg.ServerKey = null;
+                            _cfg.Save();
+                        }
                         SetStatus("Steez didn’t allow this PC. It will ask again in 2 minutes.");
                         try { await Task.Delay(TimeSpan.FromMinutes(2), ct); } catch { }
                         return true;

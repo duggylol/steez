@@ -47,6 +47,7 @@ export default function ControlPage() {
   const [del, setDel] = useState(null);
   const [testCd, startTestCd, stopTestCd] = useCountdown();
   const [detectCd, startDetectCd, stopDetectCd] = useCountdown();
+  const testGen = useRef(0); // bumps on Stop: a test still counting down never runs
   const run = useAction();
 
   useEffect(() => {
@@ -122,7 +123,10 @@ export default function ControlPage() {
   const test = async (id, steps) => {
     toast('Click into your game — running in 3…', { ms: 3200 });
     startTestCd(id, 3);
+    const g = ++testGen.current;
     try {
+      await new Promise((r) => setTimeout(r, 3000)); // the countdown: time to click into the game
+      if (g !== testGen.current) return;
       const r = await ctl.test(steps);
       if (r && r.ok === false) toast(`Test didn't finish: ${r.error || 'unknown error'}`, { error: true });
       else toast('Test finished');
@@ -135,6 +139,7 @@ export default function ControlPage() {
 
   const stopAll = () =>
     run(async () => {
+      testGen.current++;
       const s = await ctl.stop();
       if (s) setState(s);
       stopTestCd();
@@ -393,15 +398,21 @@ function Hero({ state, remote, gameExe, gameName, onArm, onStop }) {
         <button type="button" className="ctl-stop" onClick={onStop}>
           <Icon name="x" /> Stop everything
         </button>
-        <div className="ctl-panic-hint">
-          Press{' '}
-          {panic.map((k, i) => (
-            <span key={i}>
-              {i > 0 && '+'}
-              <kbd>{k}</kbd>
-            </span>
-          ))}{' '}
-          anywhere to stop
+        <div className="ctl-panic-hint" style={state.panicError ? { color: 'var(--bad, #ff6b6b)', whiteSpace: 'normal', maxWidth: 320 } : undefined}>
+          {state.panicError ? (
+            state.panicError
+          ) : (
+            <>
+              Press{' '}
+              {panic.map((k, i) => (
+                <span key={i}>
+                  {i > 0 && '+'}
+                  <kbd>{k}</kbd>
+                </span>
+              ))}{' '}
+              anywhere to stop
+            </>
+          )}
         </div>
       </div>
     </div>

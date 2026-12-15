@@ -125,9 +125,10 @@ export async function login(role) {
       pending = null;
     };
     pending = { cancel: () => (finish(), reject(new Error('Login cancelled.'))) };
-    server.on('error', (e) =>
-      reject(e.code === 'EADDRINUSE' ? new Error('Port 43111 is busy — close SongSeek (or another login window) and try again.') : e),
-    );
+    server.on('error', (e) => {
+      finish(); // no 5-minute timer or stale "pending" login left behind
+      reject(e.code === 'EADDRINUSE' ? new Error('Port 43111 is busy — close SongSeek (or another login window) and try again.') : e);
+    });
     server.listen(REDIRECT_PORT, () => {
       const p = new URLSearchParams({
         client_id: config.clientId,

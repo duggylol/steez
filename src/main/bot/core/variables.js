@@ -10,7 +10,12 @@ const SAFE = ''; // stands in for "$" inside already-resolved values so they 
 const RE_CURLY = /\$\{([^{}]*)\}/;
 const RE_PAREN = /\$\(([^()]*)\)/;
 
-const protect = (v) => String(v ?? '').replaceAll('$', SAFE);
+// Every substituted value is fenced by these two marks (removed at the end), so a variable's name
+// can be told apart from text that only got there through another variable (chat input, say).
+const OPEN = '\u0002';
+const CLOSE = '\u0003';
+const MARKS = /[\u0002\u0003]/g;
+const protect = (v) => OPEN + String(v ?? '').replace(MARKS, '').replaceAll('$', SAFE) + CLOSE;
 
 let bot = null;
 export function bindBot(b) {
@@ -53,7 +58,7 @@ export async function render(template, ctx = {}, extra = {}) {
     }
     out = out.slice(0, m.index) + protect(value === undefined ? m[0] : value) + out.slice(m.index + m[0].length);
   }
-  return out.replaceAll(SAFE, '$');
+  return out.replace(MARKS, '').replaceAll(SAFE, '$');
 }
 
 function argText(ctx, from) {
@@ -66,7 +71,10 @@ function targetLogin(ctx, arg) {
   return ctx.user?.login;
 }
 
-async function resolve(expr, ctx, extra) {
+async function resolve(raw, ctx, extra) {
+  // A name pieced together from substituted text ($(e${9|}val …), $(${1} …)) never runs eval.
+  const assembled = /[\u0002\u0003]/.test(raw.split(/[\s|]/)[0]);
+  let expr = raw.replace(MARKS, '').trim();
   // Fallback: ${1|default} or ${touser|someone}
   let fallback;
   const pipe = expr.indexOf('|');
@@ -78,8 +86,9 @@ async function resolve(expr, ctx, extra) {
   const name = (sp < 0 ? expr : expr.slice(0, sp)).toLowerCase();
   const arg = sp < 0 ? '' : expr.slice(sp + 1).trim();
 
+  if (name === 'eval' && assembled) return '';
   let v;
-  if (name in extra) v = extra[name];
+  if (Object.hasOwn(extra, name)) v = extra[name];
   else if (/^\d+$/.test(name)) v = ctx.args?.[Number(name) - 1];
   else if (/^\d+:$/.test(name)) v = argText(ctx, Number(name.slice(0, -1)) - 1) || undefined;
   else if (handlers.has(name)) v = await handlers.get(name)(arg, ctx, extra);
@@ -126,11 +135,15 @@ defineVariable('random.chatter', () => {
 });
 defineVariable('randomchatter', (a, c, e) => handlers.get('random.chatter')(a, c, e));
 
+// Named counters: own keys only, so "constructor" or "__proto__" (maybe typed in chat) can't misfire.
+const counterOf = (k) => (Object.hasOwn(db.counters, k) ? Number(db.counters[k]) || 0 : 0);
 defineVariable('count', (arg, ctx) => {
   if (arg) {
-    db.counters[arg.toLowerCase()] = (db.counters[arg.toLowerCase()] || 0) + 1;
+    const k = arg.toLowerCase();
+    if (k === '__proto__') return 0;
+    db.counters[k] = counterOf(k) + 1;
     save();
-    return db.counters[arg.toLowerCase()];
+    return db.counters[k];
   }
   const cmd = ctx.command;
   if (!cmd) return 0;
@@ -138,7 +151,7 @@ defineVariable('count', (arg, ctx) => {
   save();
   return cmd.count;
 });
-defineVariable('getcount', (arg, ctx) => (arg ? db.counters[arg.toLowerCase()] || 0 : ctx.command?.count || 0));
+defineVariable('getcount', (arg, ctx) => (arg ? counterOf(arg.toLowerCase()) : ctx.command?.count || 0));
 
 function userFor(ctx, arg) {
   const login = targetLogin(ctx, arg);
@@ -193,10 +206,19 @@ async function fetchText(url) {
   } catch {
     return '[invalid url]';
   }
-  if (!/^https?:$/.test(u.protocol) || isPrivateHost(u.hostname)) return '[blocked url]';
-  const res = await fetch(u, { signal: AbortSignal.timeout(5000), headers: { 'User-Agent': 'TwitchChatBot/1.0' } });
-  const text = (await res.text()).replace(/\s+/g, ' ').trim();
-  return text.slice(0, 400);
+  const signal = AbortSignal.timeout(5000);
+  // Redirects are followed by hand so one can't lead to a local address (router page, this PC).
+  for (let hop = 0; ; hop++) {
+    if (!/^https?:$/.test(u.protocol) || isPrivateHost(u.hostname)) return '[blocked url]';
+    const res = await fetch(u, { signal, redirect: 'manual', headers: { 'User-Agent': 'TwitchChatBot/1.0' } });
+    const next = res.status >= 300 && res.status < 400 && res.headers.get('location');
+    if (!next) {
+      const text = (await res.text()).replace(/\s+/g, ' ').trim();
+      return text.slice(0, 400);
+    }
+    if (hop >= 5) return '[too many redirects]';
+    u = new URL(next, u);
+  }
 }
 defineVariable('customapi', fetchText);
 defineVariable('urlfetch', fetchText);
@@ -214,14 +236,19 @@ defineVariable('song', () => bot?.songs?.current?.()?.title || 'nothing playing'
 
 defineVariable('eval', (code, ctx) => {
   if (!db.settings.general.allowEval) return '[eval is disabled in settings]';
-  const sandbox = {
-    user: ctx.user?.display || '',
-    args: [...(ctx.args || [])],
-    random: (a, b) => randInt(a, b),
-    pick: (arr) => pick(arr),
-  };
-  const result = vm.runInNewContext(code, sandbox, { timeout: 100 });
-  return String(result ?? '');
+  // Everything the code can reach is made inside the sandbox: a host object or function there
+  // (even the sandbox object itself, via this.constructor) leads back to `process`.
+  const sandbox = vm.createContext(Object.create(null));
+  const user = JSON.stringify(String(ctx.user?.display || ''));
+  const args = JSON.stringify((ctx.args || []).map(String));
+  vm.runInContext(
+    `var user = ${user}, args = ${args};
+     function random(a, b) { return Math.floor(Math.random() * (b - a + 1)) + a; }
+     function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }`,
+    sandbox,
+  );
+  sandbox.__result = vm.runInContext(code, sandbox, { timeout: 100 });
+  return vm.runInContext('String(__result ?? "")', sandbox, { timeout: 100 });
 });
 
 // ${ai prompt} is registered by the AI module.

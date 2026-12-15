@@ -15,11 +15,13 @@ export class EventSubClient extends EventEmitter {
 
   start() {
     this.stopped = false;
+    this.gen = (this.gen || 0) + 1;
     this._connect(URL, false);
   }
 
   stop() {
     this.stopped = true;
+    this.gen = (this.gen || 0) + 1;
     clearTimeout(this.watchdog);
     this.ws?.close();
     this.ws = null;
@@ -35,6 +37,7 @@ export class EventSubClient extends EventEmitter {
 
   _connect(url, isReconnect) {
     const ws = new WebSocket(url);
+    const gen = this.gen;
     if (!isReconnect) this.ws = ws;
     ws.on('message', (raw) => {
       let msg;
@@ -44,6 +47,8 @@ export class EventSubClient extends EventEmitter {
         return;
       }
       const type = msg.metadata?.message_type;
+      // A reconnect socket still opening when stop() ran must not take over the new session afterwards.
+      if (this.stopped || gen !== this.gen) return ws.close();
       if (ws === this.ws || type === 'session_welcome') this._arm(ws);
       switch (type) {
         case 'session_welcome': {

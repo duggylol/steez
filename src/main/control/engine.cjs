@@ -298,14 +298,15 @@ function createControl({ store, input, closeProgram, openTarget, onChange = () =
     for (let i = 0; i < Math.min(times, MAX_PER_EVENT); i++) {
       const t = now();
       const last = lastRun.get(rule.id) || 0;
+      // `break`, not `return`: runs already queued by this event (a x3 gift) must still start.
       if (rule.cooldownSeconds && t - last < rule.cooldownSeconds * 1000) {
         if (i === 0) note(rule, trigger, 'skipped: cooldown');
-        return;
+        break;
       }
       while (recent.length && t - recent[0] > 60000) recent.shift();
       if (recent.length >= data.settings.maxPerMinute) {
         note(rule, trigger, 'skipped: too many actions this minute');
-        return;
+        break;
       }
       recent.push(t);
       lastRun.set(rule.id, t);
@@ -319,7 +320,11 @@ function createControl({ store, input, closeProgram, openTarget, onChange = () =
   function handle(ev) {
     if (ev?.type === 'gift') rememberGift(ev); // for the gift picker, even while off
     if (!ev || !data.settings.armed) {
-      if (ev?.type === 'likes') likeTotal = Math.max(likeTotal, Number(ev.total) || likeTotal + (Number(ev.count) || 0));
+      if (ev?.type === 'likes') {
+        likeTotal = Math.max(likeTotal, Number(ev.total) || likeTotal + (Number(ev.count) || 0));
+        // Like goals passed while off are skipped, not run in a burst once it's turned back on.
+        likeFired.clear();
+      }
       return;
     }
     const rules = data.rules.filter((r) => r.enabled && r.steps.length);

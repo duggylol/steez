@@ -224,3 +224,16 @@ test('every read-only lookup runs on a fresh database and returns small JSON', a
     assert.ok(json && json.length < 4000, `${name} ${JSON.stringify(args)} → ${json?.length}`);
   }
 });
+
+test('eval stays out however it is spelled; "__proto__" is never a command', async () => {
+  db.commands.socials2 = { response: 'old', level: 'everyone', cooldown: 5 };
+  const t = tool('manage_command');
+  for (const response of ['$(eval process.exit())', '${ eval 1}', '$(e${9|}val 1)', '$(${1} 1)', 'hi $${1}'])
+    await assert.rejects(async () => t.run({ action: 'edit', name: 'socials2', response }, mod), /eval/, response);
+  await t.run({ action: 'edit', name: 'socials2', response: 'hi ${user}, $5 tip? ${touser|${user}}' }, mod);
+  assert.equal(db.commands.socials2.response, 'hi ${user}, $5 tip? ${touser|${user}}');
+  await assert.rejects(async () => t.run({ action: 'edit', name: '__proto__', response: 'x' }, mod), /doesn't exist/);
+  await assert.rejects(async () => t.run({ action: 'set_level', name: 'constructor', level: 'everyone' }, mod), /doesn't exist/);
+  assert.equal({}.response, undefined);
+  await assert.rejects(async () => tool('manage_redemptions').run({ action: 'add', reward: 'Proto', command: 'constructor' }, mod), /isn't a custom command/);
+});

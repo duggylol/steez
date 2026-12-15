@@ -299,6 +299,16 @@ test('polls, bets and quotes', async () => {
   assert.equal(bot.points('kim'), 300);
   assert.equal(bot.points('leo'), 100);
 
+  // a typo in "!bet win" doesn't settle (or refund) the bets
+  await chat('Moddy', '!bet open Again? | Yes | No', 'moderator');
+  await chat('Kim', '!bet 1 100');
+  assert.match(await chat('Moddy', '!bet win 9', 'moderator'), /Pick the winning option, 1-2/);
+  assert.match(await chat('Moddy', '!bet win', 'moderator'), /Pick the winning option/);
+  assert.equal(bot.betState().options[0].pool, 100);
+  assert.equal(bot.points('kim'), 200);
+  await chat('Moddy', '!bet refund', 'moderator');
+  assert.equal(bot.points('kim'), 300);
+
   assert.match(await chat('Moddy', '!addquote "I meant to do that"', 'moderator'), /quote #1 added/);
   assert.match(await chat('Mia', '!quote 1'), /I meant to do that/);
 
@@ -334,6 +344,41 @@ test('raid boss', async () => {
   }
   // 8 attackers × ≥8 dmg each (unless stunned) will usually defeat a 50 HP boss
   assert.ok(true);
+});
+
+test('raid boss: a killed boss’s flee timer leaves the next boss alone; odd HP is ignored', async () => {
+  const cfg = db.settings.games.boss;
+  const flee = cfg.fleeMinutes;
+  try {
+    if (bot.bossState()) await chat('Moddy', '!boss kill', 'moderator');
+    cfg.fleeMinutes = 0.001; // 60 ms
+    await chat('Moddy', '!boss spawn 100', 'moderator');
+    await chat('Moddy', '!boss kill', 'moderator');
+    cfg.fleeMinutes = 10;
+    await chat('Moddy', '!boss spawn 100', 'moderator');
+    await new Promise((r) => setTimeout(r, 150));
+    assert.ok(bot.bossState(), 'the second boss is still up');
+    await chat('Moddy', '!boss kill', 'moderator');
+    for (const hp of ['-5', 'Infinity', 'abc']) {
+      await chat('Moddy', `!boss spawn ${hp}`, 'moderator');
+      const b = bot.bossState();
+      assert.ok(Number.isFinite(b.maxHp) && b.maxHp > 0, `!boss spawn ${hp} → ${b.maxHp}`);
+      await chat('Moddy', '!boss kill', 'moderator');
+    }
+  } finally {
+    cfg.fleeMinutes = flee;
+  }
+});
+
+test('secret word: other alphabets and emoji are matched as typed, never by every message', async () => {
+  await bot.runAction('secretword:set', { word: 'Привет', reward: 77 });
+  assert.doesNotMatch(await chat('Swa', 'hello there'), /SECRET WORD/);
+  const before = bot.points('swb');
+  assert.match(await chat('Swb', 'ну привет всем'), /SECRET WORD "Привет"/);
+  assert.equal(bot.points('swb') - before, 77);
+  await bot.runAction('secretword:set', { word: '🍕', reward: 77 });
+  assert.doesNotMatch(await chat('Swa', 'just chatting'), /SECRET WORD/);
+  assert.match(await chat('Swa', 'pizza time 🍕'), /SECRET WORD/);
 });
 
 test('twitch fixes: shared chat, anonymous gifts, gift bombs, paid upgrades', async () => {

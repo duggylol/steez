@@ -152,7 +152,9 @@ export function init(bot) {
   bot.trivia = { start, vaultStatus };
 
   bot.on('chat', (ctx) => {
-    if (round && round.answers.includes(normalizeAnswer(ctx.text))) {
+    const said = normalizeAnswer(ctx.text);
+    // (a message with no letters or digits, like an emote, never counts as an answer)
+    if (round && said && round.answers.includes(said)) {
       const ans = round.display;
       const points = round.points ?? pointsFor(round.difficulty);
       end();
@@ -164,7 +166,10 @@ export function init(bot) {
 
     // Secret word
     const sw = db.settings.games.secretWord;
-    if (sw.word && normalizeAnswer(ctx.text).includes(normalizeAnswer(sw.word)) && !bot.hasLevel(ctx.user, 'broadcaster')) {
+    // A word with no a-z/0-9 in it (another alphabet, an emoji) is matched as typed, ignoring case.
+    const swKey = normalizeAnswer(sw.word);
+    const swHit = swKey ? said.includes(swKey) : !!sw.word?.trim() && ctx.text.toLowerCase().includes(sw.word.trim().toLowerCase());
+    if (swHit && !bot.hasLevel(ctx.user, 'broadcaster')) {
       const word = sw.word;
       sw.word = '';
       save();

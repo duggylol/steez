@@ -91,6 +91,20 @@ test('setting the total in the middle of a match does not double count it', asyn
   assert.equal(mod.runningTotal(), 101);
 });
 
+test('setting the total mid-match right after another match does not add that match again', async () => {
+  // The previous match finished a few minutes ago (stamped with its start, 30 minutes back).
+  const prev = [{ t: new Date(Date.now() - 30 * 60e3).toISOString(), n: 12 }];
+  stats(prev);
+  mod.onEvent({ type: 'live', count: 2 });
+  const s = await put({ total: { count: 500 } });
+  assert.equal(s.total, 500, 'exactly the number typed in');
+  mod.onEvent({ type: 'live', count: 3 });
+  assert.equal(mod.runningTotal(), 501);
+  mod.onEvent({ type: 'live', count: null });
+  stats([...prev, { t: new Date(Date.now() - 10 * 60e3).toISOString(), n: 3 }]);
+  assert.equal(mod.runningTotal(), 501);
+});
+
 test('settings are checked, the key is required, overlay options apply', async () => {
   assert.equal((await fetch(BASE + '/chests/api/state')).status, 401);
   const s = await put({ overlay: { title: 'LOOT', accent: '#ff0000', showBest: false }, screenIndex: 1, liveCounter: false });

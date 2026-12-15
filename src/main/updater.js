@@ -70,7 +70,9 @@ export function runBootUpdate({ say, enabled = true }) {
       say('Up to date', 100);
       after(300, () => finish('up to date'));
     });
+    // After a timeout Steez is already opening: a late answer must not download and install mid-session.
     autoUpdater.once('update-available', (info) => {
+      if (done) return;
       clearTimeout(checkTimer);
       say(`Downloading ${info?.version || 'update'}`, 0);
       bumpStall();
@@ -83,6 +85,7 @@ export function runBootUpdate({ say, enabled = true }) {
       say(`Downloading update ${pct}%`, pct);
     });
     autoUpdater.once('update-downloaded', (info) => {
+      if (done) return;
       timers.forEach(clearTimeout);
       updateLog('boot update downloaded, installing ' + info?.version);
       say('Installing', 100);

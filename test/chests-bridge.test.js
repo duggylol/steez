@@ -168,3 +168,21 @@ test('junk connections are dropped', async () => {
   const st = await api('GET', '/chests/api/state');
   assert.equal(st.bridge.pending.length, 0);
 });
+
+test('turning the tracker off while the game PC is connected shows it off, not still running', async () => {
+  const pc = gamePc('a1b2c3d4e5f6a7b8');
+  await pc.hello();
+  await pc.waitFor((m) => m.type === 'pending');
+  await api('POST', '/chests/api/bridge/allow', { id: 'a1b2c3d4e5f6a7b8' });
+  await pc.waitFor((m) => m.type === 'welcome');
+  pc.send({ type: 'ready', ocr: true, demosExists: false, replays: 0, demos: '', screens: [], machine: 'GAMEPC' });
+  pc.send({ type: 'live', count: 4 });
+  await sleep(100);
+  assert.equal(mod.state.helper.status, 'running');
+  const closed = new Promise((r) => pc.ws.on('close', r));
+  features[0].set(false);
+  await closed;
+  assert.equal(mod.state.helper.status, 'off');
+  assert.equal(mod.state.live, null);
+  features[0].set(true); // back on for the rest of the run (after() turns it off)
+});

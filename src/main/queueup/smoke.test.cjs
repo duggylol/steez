@@ -58,6 +58,8 @@ global.fetch = async (url) => {
   if (u.includes('helix/users')) {
     helixCalls++;
     const logins = new URL(u).searchParams.getAll('login');
+    // Like the real Helix: one malformed login fails the whole request.
+    if (logins.some((l) => !/^[a-z0-9_]{1,25}$/.test(l))) return { ok: false, status: 400, json: async () => ({}) };
     const body = {
       data: logins
         .filter((l) => l !== 'ghostuser')
@@ -270,6 +272,30 @@ test('gift tracker: combos count once, top streak is the longest, top gifter by 
   assert.equal(restored.snapshot().totalDiamonds, 1309);
   g.reset();
   assert.equal(g.snapshot().totalGifts, 0);
+});
+
+test('gift tracker: two viewers tapping combos at once are each counted once', () => {
+  const g = createGiftTracker();
+  const ev = (login, giftId, repeatCount, repeatEnd) => ({ login, name: login, giftId, giftName: giftId, diamonds: 1, giftType: 1, repeatCount, repeatEnd });
+  // a taps 1-5, b starts (a is settled early at 5), a carries on to 8, b to 3, then both finals arrive.
+  for (let i = 1; i <= 5; i++) g.handleGift(ev('a', 'rose', i, false));
+  g.handleGift(ev('b', 'rose', 1, false));
+  for (let i = 6; i <= 8; i++) g.handleGift(ev('a', 'rose', i, false));
+  g.handleGift(ev('b', 'rose', 2, false));
+  g.handleGift(ev('b', 'rose', 3, false));
+  g.handleGift(ev('a', 'rose', 8, true));
+  g.handleGift(ev('b', 'rose', 3, true));
+  let s = g.snapshot();
+  assert.equal(s.totalGifts, 11, 'a 8 + b 3, nothing counted twice');
+  assert.equal(s.topGifters.find((x) => x.login === 'a').gifts, 8);
+  assert.equal(s.topGifters.find((x) => x.login === 'b').gifts, 3);
+  assert.equal(s.topStreak.count, 8);
+  assert.equal(s.recent.filter((r) => r.login === 'a').length, 1, 'one line per combo');
+  // A fresh combo of the same gift later counts in full.
+  for (let i = 1; i <= 2; i++) g.handleGift(ev('a', 'rose', i, i === 2));
+  s = g.snapshot();
+  assert.equal(s.totalGifts, 13);
+  g.reset();
 });
 
 /* ------------------------------------------------------------------ */
@@ -693,6 +719,7 @@ test('module: IPC, chat commands, avatars, tiktok and overlays', async (t) => {
     await m.call('qu:queue:add', 'alpha');
     await m.call('qu:queue:add', 'bravo');
     await m.call('qu:queue:add', 'ghostuser');
+    await m.call('qu:queue:add', 'tiktok:tokviewer'); // a TikTok !join: not a Twitch login
     await wait(400);
     let st = await m.call('qu:getState');
     const by = Object.fromEntries(st.queue.map((e) => [e.login, e]));

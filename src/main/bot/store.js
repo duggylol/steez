@@ -93,15 +93,19 @@ export function backup() {
   }
 }
 
+// Only the viewer's own record: a login like "constructor" must not land on Object's own properties,
+// and "__proto__" is never stored (it would replace the users map's prototype).
+const ownUser = (login) => (Object.hasOwn(db.users, login) ? db.users[login] : undefined);
+
 export function findUser(login) {
-  return db.users[String(login || '').toLowerCase().replace(/^@/, '')];
+  return ownUser(String(login || '').toLowerCase().replace(/^@/, ''));
 }
 
 export function getUser(login, display) {
   login = String(login).toLowerCase().replace(/^@/, '');
-  let u = db.users[login];
+  let u = ownUser(login);
   if (!u) {
-    u = db.users[login] = {
+    u = {
       login,
       display: display || login,
       id: null,
@@ -114,6 +118,8 @@ export function getUser(login, display) {
       achievements: {},
       stats: {},
     };
+    if (login === '__proto__') return u; // a throwaway record, never saved
+    db.users[login] = u;
     save();
   } else if (display && u.display !== display) {
     u.display = display;

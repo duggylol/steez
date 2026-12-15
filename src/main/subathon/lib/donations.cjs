@@ -45,7 +45,8 @@ class Donations extends EventEmitter {
   }
 
   emitTip(tip) {
-    const id = tip.id || crypto.createHash('sha1').update(JSON.stringify([tip.user, tip.amount, tip.message, Math.floor(Date.now() / 5000)])).digest('hex');
+    // "sl-", "se-", "kofi-" with nothing after them are not ids: every tip would look like the first.
+    const id = (tip.id && !/-$/.test(tip.id) && tip.id) || crypto.createHash('sha1').update(JSON.stringify([tip.user, tip.amount, tip.message, Math.floor(Date.now() / 5000)])).digest('hex');
     if (this.seen.has(id)) return;
     this.seen.add(id);
     if (this.seen.size > 500) this.seen = new Set([...this.seen].slice(-250));

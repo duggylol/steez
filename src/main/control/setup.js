@@ -35,7 +35,8 @@ export function setupComputerControl({ ipcMain, send, bot, userData, log = conso
   const local = new InputHelper({ log });
   const store = createStore(userData, 'control', { settings: {}, rules: [], gifts: [], bridges: [] });
   let control = null;
-  const fullState = () => ({ ...control.state(), bridge: bridge.info() });
+  let panicError = ''; // the stop shortcut couldn't be registered: the page must not promise it works
+  const fullState = () => ({ ...control.state(), bridge: bridge.info(), panicError });
   const push = () => control && send('steez:control', fullState());
   // Two-PC setups: the game PC runs Steez Control Bridge and the keys are pressed there.
   const bridge = createControlBridge({
@@ -98,10 +99,15 @@ export function setupComputerControl({ ipcMain, send, bot, userData, log = conso
     if (key === panic) return;
     if (panic) globalShortcut.unregister(panic);
     panic = '';
+    panicError = '';
     try {
       if (key && globalShortcut.register(key, () => control.stop())) panic = key;
-      else log.warn?.(`Computer Control: couldn't use ${key} as the stop shortcut (another app may have it).`);
+      else {
+        panicError = `${key} doesn't work as the stop shortcut: another app is using it. Pick another one under Safety.`;
+        log.warn?.(`Computer Control: couldn't use ${key} as the stop shortcut (another app may have it).`);
+      }
     } catch (e) {
+      panicError = `${key} isn't a shortcut Windows accepts. Pick another one under Safety.`;
       log.warn?.(`Computer Control: ${key} isn't a valid shortcut (${e.message}).`);
     }
   }

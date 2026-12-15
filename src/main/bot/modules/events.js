@@ -149,14 +149,18 @@ export function init(bot) {
     if (!db.settings.general.botEnabled) return; // channel-point replies are part of the chat bot
     const r = (db.settings.redemptions || []).find((x) => x.reward && x.reward.toLowerCase() === e.reward.title.toLowerCase());
     if (!r) return;
-    const ctx = { user: { login: e.user_login, display: e.user_name, level: 'everyone' }, args: (e.user_input || '').split(/\s+/).filter(Boolean), text: e.user_input || '' };
+    const ctx = { user: { login: e.user_login, display: e.user_name, level: 'everyone' }, args: (e.user_input || '').split(/\s+/).filter(Boolean), text: e.user_input || '', emotes: [], time: Date.now() };
     if (r.response) bot.say(await bot.render(r.response, ctx, { reward: e.reward.title, input: e.user_input || '' }));
     if (r.effect) bot.overlay('effect', { effect: r.effect, user: e.user_name, text: e.user_input || '' });
     if (r.points) bot.addPoints(e.user_login, Number(r.points) || 0, e.user_name);
     if (r.command) {
       const found = bot.findCommand(r.command.replace(/^!/, '').toLowerCase());
-      if (found?.type === 'custom') bot.say(await bot.render(found.def.response, ctx));
-      else if (found) await found.def.handler({ ...ctx, user: { ...ctx.user, level: 'broadcaster' }, commandName: found.name }, ctx.args);
+      try {
+        if (found?.type === 'custom') bot.say(await bot.render(found.def.response, ctx));
+        else if (found) await found.def.handler({ ...ctx, user: { ...ctx.user, level: 'broadcaster' }, commandName: found.name }, ctx.args);
+      } catch (err) {
+        log.error(`Redemption "${e.reward.title}" → !${found?.name} failed:`, err);
+      }
     }
   });
 

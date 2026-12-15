@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 
 const HELIX_USERS = 'https://api.twitch.tv/helix/users';
+const TWITCH_LOGIN = /^[a-z0-9_]{1,25}$/;
 const BATCH = 100;                          // Helix caps logins per request
 const TTL_MS = 7 * 24 * 60 * 60 * 1000;     // re-check a picture weekly
 const MISS_TTL_MS = 6 * 60 * 60 * 1000;     // don't hammer for names that don't resolve
@@ -103,7 +104,8 @@ function createAvatarService({ cacheFile, getAuth, onLog }) {
   async function resolve(logins) {
     const wanted = [...new Set(
       (logins || []).map(l => String(l || '').toLowerCase()).filter(Boolean)
-    )].filter(l => !fresh(l));
+    // Only real Twitch logins: Helix rejects the whole batch over one "tiktok:name" (TikTok !join).
+    )].filter(l => TWITCH_LOGIN.test(l) && !fresh(l));
 
     if (!wanted.length) return 0;
 

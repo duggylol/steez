@@ -12,6 +12,7 @@ import { createFeatures, registerBotFeatures } from './features.js';
 import { runBootUpdate, createBackgroundUpdater, updateLog } from './updater.js';
 import { findSongSeek, findQueueUp, describeImports } from './importer.js';
 import { xmasOverlays, XMAS_STINGER_DIR } from './xmasOverlays.js';
+import { setupTvWindow } from './tvWindow.js';
 import { resolveDataDir, missingDataDir, dataMoved, defaultDataDir, dataInfo, folderForDrive, requestMove, clearMoveResult, DATA_FOLDER_NAME } from './dataLocation.js';
 
 const require = createRequire(import.meta.url);
@@ -280,6 +281,16 @@ async function startCore() {
 }
 
 // ─── Main window ────────────────────────────────────────────────
+/** Steez's windows never navigate away (a dropped link, a stray redirect): outside pages would get window.steez. */
+function keepInApp(w) {
+  w.webContents.on('will-navigate', (e, url) => {
+    const ours = url.startsWith(server.url('/')) || (DEV && url.startsWith('http://127.0.0.1:5173'));
+    if (ours) return;
+    e.preventDefault();
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+  });
+}
+
 async function createWindow() {
   const b = steez.get('windowBounds');
   win = new BrowserWindow({
@@ -317,6 +328,7 @@ async function createWindow() {
     return { action: 'deny' };
   });
   const ready = new Promise((r) => win.once('ready-to-show', r));
+  keepInApp(win);
   await win.loadURL(DEV ? 'http://127.0.0.1:5173' : server.url('/'));
   await ready;
 }
@@ -351,6 +363,7 @@ async function openChatPopout() {
     if (/^https?:\/\//i.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
+  keepInApp(chatWin);
   await chatWin.loadURL(DEV ? 'http://127.0.0.1:5173/?popout=chat' : server.url('/?popout=chat'));
 }
 
@@ -401,6 +414,8 @@ function registerIpc() {
   ipcMain.handle('steez:update:state', () => updater?.state);
   ipcMain.handle('steez:update:check', () => updater?.check());
   ipcMain.handle('steez:update:install', () => {
+    // Only shut things down when there really is an update to install.
+    if (updater?.state?.status !== 'ready') return false;
     for (const fn of quitHooks) {
       try {
         fn();
@@ -419,6 +434,7 @@ function registerIpc() {
   });
   ipcMain.handle('steez:openLogs', () => shell.openPath(app.getPath('userData')));
   ipcMain.handle('steez:data:info', () => dataInfo());
+  setupTvWindow({ ipcMain }); // the subathon TV screen in its own window, sound only on the TV
   ipcMain.handle('steez:backups:list', () => {
     const seen = new Set();
     const problems = dataProblems.filter((p) => !seen.has(p.file) && seen.add(p.file)).map(({ name, recovered }) => ({ name, recovered }));

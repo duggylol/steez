@@ -189,6 +189,9 @@ test('LAN server: viewer page and public API open, /admin needs the password', a
   const wrong = await fetch(LAN + '/tv/NOPE', { redirect: 'manual' });
   assert.equal(wrong.headers.get('location'), '/tv?wrong=1');
   assert.equal((await fetch(LAN + '/tv/' + sub.db.tvCode)).status, 200);
+  // Sound only on the TV: a screen opened on this PC itself is told so (it stays silent there).
+  assert.deepEqual(await (await fetch(LAN + '/tv/' + sub.db.tvCode + '/where')).json(), { samePc: true });
+  assert.equal((await fetch(LAN + '/tv/NOPE/where')).status, 404);
   const typed = await fetch(LAN + '/tv', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'code=' + sub.db.tvCode.toLowerCase() });
   assert.equal(typed.headers.get('location'), '/tv/' + sub.db.tvCode);
 
@@ -305,6 +308,10 @@ test('Ko-fi webhook adds a donation once', async () => {
   assert.equal((await post(tip)).status, 200);
   assert.equal(sub.db.stats.donations, 5);
   assert.equal(sub.db.feed[0].user, 'Fan');
+  // tips without an id are still told apart (they used to share the id "kofi-")
+  await post({ ...tip, message_id: '', from_name: 'Two', amount: '2' });
+  await post({ ...tip, message_id: '', from_name: 'Three', amount: '3' });
+  assert.equal(sub.db.stats.donations, 10);
   await appReq('PUT', '/api/settings', { donation: { provider: 'none' } });
 });
 
@@ -482,7 +489,10 @@ test('support only counts toward goals once the timer has been started, and not 
   assert.equal(sub.db.stats.subs, 0, 'normal subs before the subathon starts do not count');
   assert.equal(sub.db.stats.bits, 0);
   assert.equal(sub.db.feed.length, feedBefore + 2, 'but they still show as alerts');
+  assert.equal(sub.remainingMs(), 3600e3, 'and add no time to a clock that has not started');
+  assert.equal(sub.db.feed[0].added, 0);
   sub.timerAction('start');
+  assert.ok(Math.abs(sub.db.timer.heartbeat - Date.now()) < 1000, 'starting refreshes the heartbeat');
   sub.processEvent({ type: 'sub', user: 'a', tier: 'tier1' });
   sub.timerAction('pause');
   sub.processEvent({ type: 'sub', user: 'b', tier: 'tier1' });

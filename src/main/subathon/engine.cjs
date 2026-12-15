@@ -214,6 +214,9 @@ function createSubathon(opts) {
           t.endsAt = Date.now() + t.remaining;
           t.running = true;
           t.ended = false;
+          // A fresh heartbeat: an old one (from before a pause) would make a crash in the next
+          // few seconds look like Steez had been closed all that time, adding it back on restart.
+          t.heartbeat = Date.now();
           if (!t.startedAt) {
             t.startedAt = Date.now();
             newRun(t.startedAt);
@@ -625,10 +628,12 @@ function createSubathon(opts) {
     const addsTime = s.time.eventsAddTime === true;
     if (!addsTime) secs = 0;
 
-    if (real) added = addEventTime(secs);
+    // Like the counts, time is only added while the subathon is live: before Start, time added to
+    // the clock was wiped from "time added" by the fresh start, so it slipped past the cap.
+    if (real) added = counts ? addEventTime(secs) : 0;
     else added = Math.round(secs * (Number(s.time.multiplier) || 1));
 
-    if (ev.type === 'giftbomb' && !o.test && addsTime) {
+    if (ev.type === 'giftbomb' && !o.test && addsTime && counts) {
       // Estimate for the alert; the real time is added by the individual gifts.
       added = Math.round((Number(s.time[ev.tier]) || s.time.tier1) * ev.amount * (Number(s.time.multiplier) || 1));
     }
@@ -748,6 +753,10 @@ function createSubathon(opts) {
       for (const k of ['showChat', 'showFeed', 'showGoals', 'showNames']) s.tv[k] = bool(i.tv[k], s.tv[k]);
       s.tv.alertSeconds = num(i.tv.alertSeconds, s.tv.alertSeconds, 2, 30);
       s.tv.volume = num(i.tv.volume, s.tv.volume, 0, 100);
+      // Sound only on the TV: copies of the screen on the stream PC (a browser, OBS) stay silent;
+      // Steez's own TV window plays on the chosen speakers (audioDevice = the device's name).
+      s.tv.soundOnlyOnTv = bool(i.tv.soundOnlyOnTv, s.tv.soundOnlyOnTv !== false);
+      if (typeof i.tv.audioDevice === 'string') s.tv.audioDevice = i.tv.audioDevice.slice(0, 200);
     }
     if (i.viewer) {
       s.viewer.intro = str(i.viewer.intro, s.viewer.intro, 600);
@@ -1254,6 +1263,13 @@ function createSubathon(opts) {
     app.get('/admin', (req, res) => res.sendFile(path.join(PUB, 'admin.html')));
     app.get('/overlay/menu', (req, res) => res.sendFile(path.join(PUB, 'overlay.html')));
     app.get('/tv', (req, res) => res.sendFile(path.join(PUB, 'tv-code.html')));
+    // Is this TV screen open on the stream PC itself (a browser or OBS here), or on a real TV?
+    app.get('/tv/:code/where', (req, res) => {
+      if (String(req.params.code).toUpperCase() !== D().tvCode) return res.status(404).json({ error: 'wrong code' });
+      const ip = String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+      const mine = new Set(['127.0.0.1', '::1', ...Object.values(os.networkInterfaces()).flat().filter(Boolean).map((a) => a.address)]);
+      res.set('Cache-Control', 'no-store').json({ samePc: mine.has(ip) });
+    });
     app.get('/tv/:code', (req, res) => {
       if (String(req.params.code).toUpperCase() !== D().tvCode) return res.redirect('/tv?wrong=1');
       res.sendFile(path.join(PUB, 'tv.html'));
@@ -1308,9 +1324,15 @@ function createSubathon(opts) {
     }
   }
   async function restartLan() {
+    const prevPort = lan.port;
     await stopLan();
     if (D().lan.enabled && isOn()) await startLan();
     if (!lan.server && tunnel.state().state !== 'off') tunnel.stop();
+    else if (lan.server && lan.port !== prevPort && tunnel.state().state !== 'off') {
+      // The tunnel forwards to the old port: start it again on the new one.
+      tunnel.stop();
+      tunnel.start();
+    }
     pushLan();
     refreshAll();
   }

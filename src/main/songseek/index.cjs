@@ -92,9 +92,11 @@ async function init(ctx) {
   }
   ctx.twitch.onRedemption((e) => {
     if (!store.get('enabled')) return;
-    const want = String(store.get('rewardName') || '').trim().toLowerCase();
+    // An empty name means the default reward (the settings show "Song Request" then), never
+    // "every reward": otherwise each Hydrate/Timeout redemption would be treated as a song request.
+    const want = (String(store.get('rewardName') || '').trim() || DEFAULTS.rewardName).toLowerCase();
     const got = String(e.reward || '').trim().toLowerCase();
-    if (want && got !== want) return;
+    if (got !== want) return;
     send('ss:twitch:request', { user: e.user, input: e.input || '', via: 'redeem', reward: e.reward });
   });
 

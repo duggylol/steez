@@ -239,7 +239,8 @@ async function init(ctx) {
         if (!mins) throw new Error('How many minutes?');
         sub.timerAction('add', mins * 60);
       } else if (action === 'set') {
-        if (!(mins >= 0)) throw new Error('How many minutes should be left?');
+        // No minutes given must not mean "set the clock to 0" (that ends the subathon).
+        if (minutes == null || minutes === '' || !(Number(minutes) >= 0)) throw new Error('How many minutes should be left?');
         sub.timerAction('set', mins * 60);
       } else if (action === 'start' || action === 'pause' || action === 'reset') sub.timerAction(action);
       else throw new Error('Unknown timer action');

@@ -47,6 +47,12 @@ export function init(bot) {
   }
   bot.bossState = publicState;
 
+  // A typed HP: a whole number from 1 to 10 million, else 0 (the automatic size).
+  const cleanHp = (hp) => {
+    const n = Math.floor(Number(hp));
+    return Number.isFinite(n) && n > 0 ? Math.min(n, 10_000_000) : 0;
+  };
+
   function spawn(hp) {
     if (boss) return false;
     const c = C();
@@ -61,6 +67,7 @@ export function init(bot) {
 
   function flee() {
     if (!boss) return;
+    clearTimeout(boss.timer); // killed early: the old timer mustn't chase off the next boss
     bot.say(`${boss.emoji} ${boss.name} escaped with ${fmtNum(boss.hp)} HP left! Better luck next time.`);
     boss = null;
     push();
@@ -120,7 +127,7 @@ export function init(bot) {
     handler: (ctx, [sub, hp]) => {
       if (sub === 'spawn' && bot.hasLevel(ctx.user, 'moderator')) {
         if (!C().enabled) return bot.reply(ctx, 'the raid boss game is disabled.');
-        if (!spawn(Number(hp) || 0)) bot.reply(ctx, 'a boss is already here!');
+        if (!spawn(cleanHp(hp))) bot.reply(ctx, 'a boss is already here!');
         return;
       }
       if (sub === 'kill' && bot.hasLevel(ctx.user, 'moderator')) return flee();
@@ -129,7 +136,7 @@ export function init(bot) {
     },
   });
 
-  bot.action('boss:spawn', ({ hp }) => spawn(Number(hp) || 0));
+  bot.action('boss:spawn', ({ hp }) => spawn(cleanHp(hp)));
   bot.action('boss:flee', () => flee());
 
   // Optional auto-spawn

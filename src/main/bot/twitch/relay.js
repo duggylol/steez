@@ -5,6 +5,7 @@ import { db } from '../store.js';
 import { config } from '../config.js';
 import { getAccount, hasScope } from './auth.js';
 import { log } from '../logger.js';
+import { splitMessage } from '../util.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const PACE_MS = 1100; // ~20 messages / 30s, Twitch's chat limit for a non-mod sender
@@ -100,8 +101,9 @@ export function createRelay(bot) {
       return info;
     },
     send(text, { replyTo } = {}) {
-      queue.push({ text, replyTo, t: Date.now() });
-      if (queue.length > 50) queue.shift();
+      // The relay cuts a message at Twitch's 500 characters; split long ones like the IRC path does.
+      for (const part of splitMessage(text)) queue.push({ text: part, replyTo, t: Date.now() });
+      while (queue.length > 50) queue.shift();
       pump();
     },
     status: () => ({

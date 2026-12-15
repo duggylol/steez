@@ -40,8 +40,11 @@ function text(v, name, max = 450) {
   if (s.length > max) throw new Error(`${name} is too long (max ${max} characters).`);
   return s;
 }
-function noEval(s) {
-  if (/\$\{\s*eval/i.test(String(s))) throw new Error('${eval} is not allowed from the AI.');
+// ${eval …} / $(eval …) run code. Also refuse a variable name built from another variable
+// ("$(e${9|}val …)", "$(${1} …)") and "$" right before a variable ("$${1}" with "(eval …)" typed in chat).
+const EVAL = /\$[{(]\s*eval|\$[{(]\s*[^\s|{}()]*\$|\$\$[{(]/i;
+export function noEval(s) {
+  if (EVAL.test(String(s))) throw new Error('${eval} is not allowed from the AI.');
   return s;
 }
 const short = (s, n = 100) => {
@@ -209,7 +212,7 @@ export function createSteezTools(bot) {
       run: (a, ctx) => {
         const n = cleanName(a.name);
         if (!/^\S{1,40}$/.test(n)) throw new Error('Give a command name.');
-        const custom = db.commands?.[n];
+        const custom = Object.hasOwn(db.commands || {}, n) ? db.commands[n] : undefined; // never "__proto__"
         const builtin = bot.builtins?.get?.(n);
         if (!custom && !builtin) throw new Error(`!${n} doesn't exist.`);
         db.builtins ||= {};
@@ -513,7 +516,7 @@ export function createSteezTools(bot) {
             const c = cleanName(a.command);
             // Redemptions run commands with streamer rights, so the AI may only link custom commands
             // (built-ins only when the streamer asks).
-            if (c && !db.commands?.[c] && !(isBroadcaster(ctx) && bot.builtins?.has?.(c))) throw new Error(`!${c} isn't a custom command.`);
+            if (c && !Object.hasOwn(db.commands || {}, c) && !(isBroadcaster(ctx) && bot.builtins?.has?.(c))) throw new Error(`!${c} isn't a custom command.`);
             r.command = c;
           }
           if (a.points != null) r.points = int(a.points, 'points', 0, 100000);

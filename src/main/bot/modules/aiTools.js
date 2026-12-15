@@ -5,7 +5,7 @@ import { LEVELS } from '../core/bot.js';
 import * as api from '../twitch/api.js';
 import { fmtDuration, normLogin } from '../util.js';
 import { createTwitchTools } from './aiTwitchTools.js';
-import { createSteezTools } from './aiSteezTools.js';
+import { createSteezTools, noEval } from './aiSteezTools.js';
 
 const str = (description, extra = {}) => ({ type: 'string', description, ...extra });
 const num = (description, extra = {}) => ({ type: 'number', description, ...extra });
@@ -197,7 +197,9 @@ export function createAiTools(bot) {
       run: ({ username, amount }) => {
         const n = Math.round(Number(amount));
         if (!n || Math.abs(n) > 100000) throw new Error('Amount must be between 1 and 100,000.');
-        return { user: normLogin(username), points: bot.addPoints(normLogin(username), n) };
+        const login = normLogin(username);
+        if (!/^[a-z0-9_]{1,25}$/.test(login) || login === '__proto__') throw new Error('Give a Twitch username.'); // never a made-up viewer
+        return { user: login, points: bot.addPoints(login, n) };
       },
     },
     {
@@ -207,10 +209,10 @@ export function createAiTools(bot) {
       input: obj({ name: str('Command name without !'), response: str('What the bot replies', { maxLength: 450 }) }, ['name', 'response']),
       run: ({ name, response }) => {
         const n = normLogin(name).replace(/^!/, '');
-        if (!/^\w{1,30}$/.test(n)) throw new Error('Command names are letters, numbers and _.');
+        if (!/^\w{1,30}$/.test(n) || n === '__proto__') throw new Error('Command names are letters, numbers and _.');
         if (bot.builtins.has(n)) throw new Error(`!${n} is a built-in command.`);
-        if (/\$\{eval/i.test(response)) throw new Error('Not allowed.');
-        db.commands[n] = { ...(db.commands[n] || { level: 'everyone', cooldown: 5, userCooldown: 0 }), response };
+        noEval(response);
+        db.commands[n] = { ...((Object.hasOwn(db.commands, n) && db.commands[n]) || { level: 'everyone', cooldown: 5, userCooldown: 0 }), response };
         save();
         return { command: `!${n}` };
       },

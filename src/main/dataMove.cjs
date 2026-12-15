@@ -20,9 +20,29 @@ function readJson(file) {
     return null;
   }
 }
+/** Forces a file's contents onto the disk (Windows otherwise may keep them in memory for a while). */
+function flushFile(file) {
+  const fd = fs.openSync(file, 'r+');
+  try {
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+/** Saved so a power cut leaves the old or the new version, never an empty file (the pointer decides where the data is). */
 function writeJson(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(data, null, 2));
+  const text = JSON.stringify(data, null, 2);
+  const tmp = file + '.tmp';
+  try {
+    fs.writeFileSync(tmp, text);
+    flushFile(tmp);
+    fs.renameSync(tmp, file);
+  } catch {
+    // Briefly locked (antivirus, indexing): write it in place instead.
+    fs.writeFileSync(file, text);
+    fs.rmSync(tmp, { force: true });
+  }
 }
 const norm = (p) => path.resolve(String(p || '')).replace(/[\\/]+$/, '').toLowerCase();
 const same = (a, b) => norm(a) === norm(b);
@@ -147,6 +167,11 @@ function moveData(from, to, { control = from } = {}) {
       const dest = path.join(to, f.rel);
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       fs.copyFileSync(path.join(from, f.rel), dest);
+      try {
+        flushFile(dest); // on the disk before the originals are removed, or a power cut right after loses both
+      } catch {
+        /* a read-only file can't be opened to flush it: the size check below still applies */
+      }
       bytes += f.size;
     }
     verifyCopies(from, to, files);

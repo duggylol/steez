@@ -41,6 +41,7 @@ export function init(bot) {
           thumbnail: s.thumbnail_url?.replace('{width}', '640').replace('{height}', '360'),
         };
         bot.state.channelDisplay = s.user_name;
+        offlineStrikes = 0; // one empty answer from Twitch, then live again, isn't the start of going offline
         goOnline(bot.state.stream);
       } else {
         const c = await api.getChannel();
@@ -156,7 +157,7 @@ export function init(bot) {
     const list = (db.settings.shoutout.autoList || []).map(normLogin);
     if (!list.includes(ctx.user.login) || autoSoDone.has(ctx.user.login) || !bot.state.live) return;
     autoSoDone.add(ctx.user.login);
-    setTimeout(() => shoutout(ctx.user.login), 2000);
+    setTimeout(() => shoutout(ctx.user.login).catch((e) => log.warn('Auto-shoutout failed:', e.message)), 2000);
   });
 
   bot.command('followage', {

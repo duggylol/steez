@@ -6,7 +6,7 @@
 // YouTube / SoundCloud can't go into Spotify's queue, so they play here: at the next Spotify track
 // boundary we pause Spotify, play the clip, then resume Spotify. When Spotify isn't connected or
 // has no device, clips simply play back to back.
-import { music } from './store.js';
+import { music, selectRequester } from './store.js';
 import { friendly, notifyError } from './util.js';
 
 const P = {
@@ -341,6 +341,8 @@ function endLocal() {
   music().setPlayback({ playing: false, positionMs: sp.progressMs || 0, durationMs: sp.durationMs || 0 });
   if (P.resumeSpotifyAfterLocal) {
     P.resumeSpotifyAfterLocal = false;
+    // Same Spotify song carries on, so no track boundary will update the OBS card (or $(song)).
+    if (sp.track) pushOverlay({ ...sp.track, requestedBy: selectRequester(music()) });
     SP()
       .resume()
       .catch(() => {});
@@ -499,7 +501,7 @@ export function onSpotifyQueue(list) {
 /** Kick the queue (e.g. after Spotify connects). */
 export const kick = () => reconcile();
 
-function pushOverlay(track) {
+export function pushOverlay(track) {
   if (!track) return;
   window.songseek.overlay
     .update({

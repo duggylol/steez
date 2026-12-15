@@ -11,7 +11,7 @@ import { defaultSettings } from '../defaults.js';
 import { recentLogs } from '../logger.js';
 import { disconnect, login, cancelLogin, missingScopes, SCOPES, REDIRECT_URI } from '../twitch/auth.js';
 import { bot, LEVELS } from '../core/bot.js';
-import { broadcast } from './hub.js';
+import { broadcast, onSocket, sendTo } from './hub.js';
 import { ACHIEVEMENTS } from '../modules/achievements.js';
 import { normLogin } from '../util.js';
 import { isChatDockKey } from '../chatFeed.js';
@@ -145,6 +145,11 @@ export function botState() {
 }
 
 export function createBotRouter({ key, openUrl }) {
+  // A newly opened overlay gets its saved settings and what is on screen right now.
+  onSocket('$connect', (_, ws) => {
+    if (ws.isChatDock) return; // the OBS chat dock gets chat lines only
+    sendTo(ws, 'hello', { settings: { overlay: db.settings.overlay }, boss: bot.bossState?.() || null, poll: bot.pollState?.() || null, bets: bot.betState?.() || null });
+  });
   const r = express.Router();
   r.use(express.json({ limit: '5mb' }));
 
@@ -246,7 +251,9 @@ export function createBotRouter({ key, openUrl }) {
         fillDefaults(db.settings[section], defaultSettings[section]);
     }
     save();
-    broadcast('settings', db.settings);
+    // Overlays (and any page that opens the socket without the key) only get the overlay's own part:
+    // the rest holds the Discord webhook, the secret word and such.
+    broadcast('settings', { overlay: db.settings.overlay });
     res.json(db.settings);
   });
   r.post('/api/settings/reset/:section', (req, res) => {

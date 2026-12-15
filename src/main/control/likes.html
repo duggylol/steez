@@ -47,6 +47,7 @@
   const el = document.getElementById('t');
   const fmt = (n) => (n == null ? '' : Number(n).toLocaleString('en-US'));
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  let shown = null; // compared with the last text set: innerHTML turns &quot; back into " and would never match
   function render(s) {
     const tpl = s.goal == null ? DONE : TEXT;
     const out = esc(tpl)
@@ -55,7 +56,8 @@
       .replace(/\{likes\}/g, fmt(s.likes))
       .replace(/\{name\}/g, esc(s.name || ''))
       .replace(/\*([^*]+)\*/g, '<b>$1</b>');
-    if (out !== el.innerHTML) {
+    if (out !== shown) {
+      shown = out;
       el.innerHTML = out;
       el.classList.remove('pop');
       void el.offsetWidth;

@@ -149,3 +149,27 @@ test('the like-goal overlay shows likes left to the closest goal, and counts whi
   c.newLive();
   assert.equal(c.nextLikeGoal().likes, 0);
 });
+
+test('a x3 gift on a rule with a cooldown still runs once (the queued run is started)', async () => {
+  const { c, sent, idle } = setup({ rules: [rule({ type: 'gift', perGift: true }, [{ type: 'key', keys: 'g' }], { cooldownSeconds: 10 })] });
+  c.handle({ type: 'gift', login: 'b', giftName: 'Rose', diamonds: 1, repeatCount: 3 });
+  await idle();
+  assert.equal(sent.filter((s) => s === `down ${G}`).length, 1);
+  assert.equal(c.state().status.queue, 0);
+});
+
+test('like goals passed while turned off are not run in a burst when turned back on', async () => {
+  const { c, sent, idle, store } = setup({ rules: [rule({ type: 'likes', every: 1000 }, [{ type: 'key', keys: 'esc' }])] });
+  c.handle({ type: 'likes', count: 1000, total: 1000 });
+  await idle();
+  assert.equal(sent.filter((s) => s.startsWith('down')).length, 1);
+  store.data.settings.armed = false;
+  c.handle({ type: 'likes', count: 4000, total: 5000 });
+  store.data.settings.armed = true;
+  c.handle({ type: 'likes', count: 10, total: 5010 });
+  await idle();
+  assert.equal(sent.filter((s) => s.startsWith('down')).length, 1, '2,000-5,000 passed while off');
+  c.handle({ type: 'likes', count: 1000, total: 6000 });
+  await idle();
+  assert.equal(sent.filter((s) => s.startsWith('down')).length, 2);
+});
