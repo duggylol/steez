@@ -1,4 +1,4 @@
-// Trivia (the built-in vault of ~3,000 questions, then AI generated) and the secret-word game.
+// Trivia (the built-in vault of ~1,000 questions, then AI generated) and the secret-word game.
 import { db, save, getUser, bumpStat } from '../store.js';
 import { normalizeAnswer, sanitizeChat } from '../util.js';
 import { log } from '../logger.js';
