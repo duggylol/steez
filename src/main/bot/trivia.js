@@ -54,7 +54,8 @@ export function planRound({ topic, game, randomTopic, state = {}, rand = Math.ra
 export const TRIVIA_SYSTEM =
   'You write fun, fair trivia questions for a Twitch chat. Every question must be brand new: never reuse or reword a question you are told was already asked, and never ask about the same fact again. ' +
   'Respond with ONLY a JSON object: {"question": string, "answers": [string]} where answers lists the correct answer first, then common acceptable variants (short, 1-3 words each). ' +
-  'The answer must be short, unambiguous and something chat can type. Keep the question under 150 characters. No multiple choice.';
+  'The answer must be short, unambiguous and something chat can type. Keep the question under 150 characters. No multiple choice. ' +
+  'Never put the answer, or any word of it, in the question (not even inside a longer word, like "Franc" in "France").';
 
 export function triviaPrompt(plan, recentQuestions = [], difficulty = 'medium') {
   const about =
@@ -124,4 +125,39 @@ export function parseTrivia(text) {
   } catch {
     return null;
   }
+}
+
+// ─── Questions that give the answer away ─────────────────────────────
+const LEAK_STOP = new Set(['the', 'a', 'an', 'of', 'and', 'in', 'on', 'to', 'for', 'at', 'by', 'or', 'is', 'de', 'la', 'le', 'el']);
+const leakNorm = (s) =>
+  String(s || '')
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+const stem = (w) => (w.length > 4 && w.endsWith('es') ? w.slice(0, -2) : w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w);
+/** Does question word qw give away answer word w? Same word, plural, or w starting a longer word (Franc → France). */
+function wordGiven(w, qw) {
+  if (qw === w || stem(qw) === stem(w)) return true;
+  if (/^\d+$/.test(w)) return false; // numbers only count as whole words
+  if (w.length >= 4 && qw.startsWith(w)) return true; // peter → petersburg, alpha → alphabet
+  if (w.length === 3 && qw.startsWith(w) && qw.length - w.length <= 2) return true; // poe → poem
+  return false;
+}
+/**
+ * Does the question give away an accepted answer? True when every word of any accepted answer is
+ * already in the question (as a word, a plural, or the start of a longer word): typing it would win.
+ * "Which vitamin does your skin make?" / "vitamin d" is fine (the "d" isn't given away).
+ */
+export function answerInQuestion(question, answers = []) {
+  const qWords = leakNorm(question).split(' ').filter(Boolean);
+  for (const ans of answers) {
+    const aWords = leakNorm(ans)
+      .split(' ')
+      .filter((w) => w && !LEAK_STOP.has(w));
+    if (!aWords.length) continue;
+    if (aWords.every((w) => qWords.some((qw) => wordGiven(w, qw)))) return true;
+  }
+  return false;
 }

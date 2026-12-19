@@ -3,7 +3,7 @@ import { db, save, getUser, bumpStat } from '../store.js';
 import { normalizeAnswer, sanitizeChat } from '../util.js';
 import { log } from '../logger.js';
 import { keep, restore, resumeAt } from '../session.js';
-import { planRound, triviaPrompt, TRIVIA_SYSTEM, isRepeat, parseTrivia } from '../trivia.js';
+import { planRound, triviaPrompt, TRIVIA_SYSTEM, isRepeat, parseTrivia, answerInQuestion } from '../trivia.js';
 import { loadVault, pickFromVault, pickDifficulty } from '../triviaVault.js';
 
 export function init(bot) {
@@ -20,6 +20,29 @@ export function init(bot) {
     db.meta.triviaAiV1 = Date.now();
     save();
   }
+  // Automatic trivia only when a real viewer (not a bot) chatted in the last few minutes: an empty
+  // chat no longer gets a stream of unanswered questions. On for everyone with this update.
+  if (!db.meta.triviaActiveChatV1) {
+    T().onlyWhenChatActive = true;
+    T().activeChatMinutes = 5;
+    db.meta.triviaActiveChatV1 = Date.now();
+    save();
+  }
+  let lastViewerChat = 0;
+  const BOT_NAME = /bot$/i; // nightbot, moobot, sery_bot, streamerbot…
+  const isRealViewer = (ctx) => {
+    const u = ctx?.user || {};
+    const login = String(u.login || '').toLowerCase();
+    if (!login || u.isBroadcaster) return false;
+    if ([bot.state?.botLogin, bot.relay?.info?.login, bot.identityLogin?.()].filter(Boolean).map((x) => String(x).toLowerCase()).includes(login)) return false;
+    if (u.badges?.['bot-badge'] || BOT_NAME.test(login)) return false; // Twitch's Chat Bot badge, or a bot name
+    return true; // ignored users (Nightbot, StreamElements…) never get here
+  };
+  bot.on('chat:raw', (ctx) => {
+    if (isRealViewer(ctx)) lastViewerChat = Date.now();
+  });
+  /** Is anyone (a real viewer) around to play? */
+  const chatActive = () => T().onlyWhenChatActive === false || Date.now() - lastViewerChat < Math.max(1, Number(T().activeChatMinutes) || 5) * 60000;
   // Points by difficulty. The old single "reward" setting is replaced by these.
   if (!db.meta.triviaVaultV1) {
     delete T().reward;
@@ -59,7 +82,7 @@ export function init(bot) {
       const out = await bot.ai.complete(TRIVIA_SYSTEM, triviaPrompt(plan, recent, difficulty), { maxTokens: 1500 });
       const r = parseTrivia(out);
       if (!r) continue;
-      if (isRepeat(r.question, r.answers[0], db.triviaHistory)) {
+      if (isRepeat(r.question, r.answers[0], db.triviaHistory) || answerInQuestion(r.question, r.answers)) {
         recent.push(r.question); // tell it about this one too and try again
         continue;
       }
@@ -149,7 +172,7 @@ export function init(bot) {
     const saved = restore('trivia');
     if (saved?.q) begin({ ...saved, ends: resumeAt(saved.ends) });
   }
-  bot.trivia = { start, vaultStatus };
+  bot.trivia = { start, vaultStatus, chatActive };
 
   bot.on('chat', (ctx) => {
     const said = normalizeAnswer(ctx.text);
@@ -205,10 +228,10 @@ export function init(bot) {
     if (!T().enabled || !m || !bot.state.live || round) return;
     if (Date.now() - last > m * 60000) {
       last = Date.now();
-      start();
+      if (chatActive()) start(); // nobody real in chat: skip this one
     }
   }, 30_000);
   bot.on('eventsub:channel.ad_break.begin', () => {
-    if (T().enabled && T().duringAdBreaks) setTimeout(() => start(), 3000);
+    if (T().enabled && T().duringAdBreaks && chatActive()) setTimeout(() => start(), 3000);
   });
 }

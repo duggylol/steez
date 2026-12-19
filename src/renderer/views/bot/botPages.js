@@ -110,6 +110,8 @@ export const HELP = {
   'clips.discordMessage': 'Text above the video. ${user} = who clipped it, ${clip} = the link (<link> hides Discord’s preview), ${title}, ${game}, ${channel}.',
   'songs.voteSkipVotes': 'Votes needed for !voteskip.',
   'games.boss.autoSpawnMinutes': '0 = only spawn manually.',
+  'games.trivia.onlyWhenChatActive': 'Automatic trivia (the timer and ad breaks) only starts when a real viewer has chatted recently. Bots and you don’t count, so an empty chat isn’t spammed. !trivia always works.',
+  'games.trivia.activeChatMinutes': 'How recently a real viewer must have chatted for automatic trivia to start.',
   'games.trivia.difficulty': 'Mix = 40% easy, 35% medium, 25% hard. Or always ask one difficulty.',
   'games.trivia.pointsEasy': 'Points for answering an easy question first.',
   'games.trivia.pointsMedium': 'Points for answering a medium question first.',

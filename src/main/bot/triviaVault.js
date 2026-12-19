@@ -1,8 +1,9 @@
-// The trivia vault: ~3,000 checked questions that ship with Steez (trivia-vault.json). Each one is
+// The trivia vault: ~1,000 checked questions that ship with Steez (trivia-vault.json). Each one is
 // asked once per channel; only when every question has been used does trivia go back to the AI.
 // No database or network here: the caller keeps the list of used ids.
 import fs from 'node:fs';
 import crypto from 'node:crypto';
+import { answerInQuestion } from './trivia.js';
 
 export const DIFFICULTIES = ['easy', 'medium', 'hard'];
 // How often each difficulty comes up when the setting is "mix".
@@ -15,7 +16,10 @@ export function loadVault(file = new URL('./trivia-vault.json', import.meta.url)
   let list = [];
   try {
     const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-    list = (Array.isArray(raw) ? raw : raw.questions || []).filter((x) => x && x.q && Array.isArray(x.a) && x.a.length && DIFFICULTIES.includes(x.d));
+    list = (Array.isArray(raw) ? raw : raw.questions || []).filter(
+      // Questions that give their answer away are never asked.
+      (x) => x && x.q && Array.isArray(x.a) && x.a.length && DIFFICULTIES.includes(x.d) && !answerInQuestion(x.q, x.a),
+    );
   } catch {
     list = [];
   }

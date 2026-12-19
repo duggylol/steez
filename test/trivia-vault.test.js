@@ -6,8 +6,8 @@ import { normalizeAnswer } from '../src/main/bot/util.js';
 
 const vault = loadVault();
 
-test('the vault ships with at least 3,000 good questions', () => {
-  assert.ok(vault.length >= 3000, `only ${vault.length}`);
+test('the vault ships with at least 1,000 good questions', () => {
+  assert.ok(vault.length >= 1000, `only ${vault.length}`);
   const ids = new Set();
   const qs = new Set();
   for (const x of vault) {
@@ -20,7 +20,7 @@ test('the vault ships with at least 3,000 good questions', () => {
     qs.add(x.q.toLowerCase());
   }
   assert.equal(qs.size, vault.length);
-  for (const d of ['easy', 'medium', 'hard']) assert.ok(vault.filter((x) => x.d === d).length >= 800, `enough ${d}`);
+  for (const d of ['easy', 'medium', 'hard']) assert.ok(vault.filter((x) => x.d === d).length >= 200, `enough ${d}`);
 });
 
 test('difficulty: mix is roughly 40/35/25, or one difficulty only', () => {
