@@ -185,8 +185,8 @@ export const defaultSettings = {
     chatMemory: true, // save every chat message so the AI remembers viewers across streams
     allowControls: true, // the AI can act: queue songs, run polls, giveaways, the queue, …
     controlLevel: 'moderator', // who can make it use control tools (moderator or broadcaster)
-    songRequests: true, // viewers can ask the AI to queue songs
-    songRequestLevel: 'everyone',
+    songRequests: true, // the AI can queue songs when asked…
+    songRequestLevel: 'moderator', // …by mods and the streamer; viewers use channel points
     askLevel: 'everyone',
     userCooldownSeconds: 30,
     maxReplyChars: 400,

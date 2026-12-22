@@ -241,7 +241,7 @@ export function createAiTools(bot) {
 
   const levelValue = (l) => LEVELS[l] ?? 0;
   const required = (t) => {
-    if (t.level === 'songs') return A().songRequestLevel || 'everyone';
+    if (t.level === 'songs') return A().songRequestLevel || 'moderator'; // free songs: viewers use channel points
     if (t.level === 'moderator') return levelValue(A().controlLevel) > levelValue('moderator') ? A().controlLevel : 'moderator';
     return t.level;
   };
