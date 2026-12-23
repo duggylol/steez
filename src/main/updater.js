@@ -8,6 +8,7 @@ import { app } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import updaterPkg from 'electron-updater';
+import { roomToUpdate } from './diskRoom.js';
 
 const { autoUpdater } = updaterPkg;
 
@@ -22,6 +23,8 @@ export function updateLog(line) {
     /* never break the app over logging */
   }
 }
+
+const canInstall = () => roomToUpdate(path.dirname(app.getPath('exe')));
 
 const supported = () => app.isPackaged && process.platform === 'win32';
 
@@ -74,6 +77,8 @@ export function runBootUpdate({ say, enabled = true }) {
     autoUpdater.once('update-available', (info) => {
       if (done) return;
       clearTimeout(checkTimer);
+      // Without room the installer would only close Steez and stop: open the version that works.
+      if (!canInstall()) return finish('no room to install ' + info?.version);
       say(`Downloading ${info?.version || 'update'}`, 0);
       bumpStall();
       autoUpdater.downloadUpdate().catch((e) => finish('download failed: ' + e?.message));
@@ -137,8 +142,10 @@ export function createBackgroundUpdater({ onState }) {
       return state;
     },
     check,
+    canInstall,
     install() {
       if (state.status !== 'ready') return false;
+      if (!canInstall()) return false;
       setImmediate(() => autoUpdater.quitAndInstall(false, true));
       return true;
     },

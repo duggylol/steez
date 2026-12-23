@@ -416,6 +416,10 @@ function registerIpc() {
   ipcMain.handle('steez:update:install', () => {
     // Only shut things down when there really is an update to install.
     if (updater?.state?.status !== 'ready') return false;
+    if (!updater.canInstall()) {
+      dialog.showErrorBox('Not enough free space', 'Steez needs about 1 GB free on the drive it is installed on to update. Free up some space, then try again.');
+      return false;
+    }
     for (const fn of quitHooks) {
       try {
         fn();
